@@ -1672,14 +1672,29 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
                       <p className="mt-2 text-xs text-slate-400">Release v1.3.1 · Build 2026</p>
 
                       <div className="mt-6 divide-y divide-slate-100 rounded-xl border border-slate-100 text-left">
-                        <a href="#terms" onClick={(e) => e.preventDefault()} className="block p-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                          Terms of Service
-                        </a>
-                        <a href="#privacy" onClick={(e) => e.preventDefault()} className="block p-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                          Privacy Policy
-                        </a>
-                        <a href="#licenses" onClick={(e) => e.preventDefault()} className="block p-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                          Open Source Licenses
+                        <details className="group p-3.5 text-xs">
+                          <summary className="font-semibold text-slate-800 cursor-pointer list-none flex justify-between items-center">
+                            <span>Privacy Policy</span>
+                            <span className="text-amber-500 font-bold group-open:rotate-180 transition-transform">▼</span>
+                          </summary>
+                          <div className="mt-3 text-[11px] leading-relaxed text-slate-600 space-y-2 border-t pt-2 border-slate-100">
+                            <p><strong>1. Data Collection:</strong> Keke Ride collects your phone number, first/last name, live GPS coordinates, and payment records to deliver safe transportation in Ghana.</p>
+                            <p><strong>2. Location Usage:</strong> Background location is used during an active trip so drivers and passengers can see arrival distance and calculate exact fares.</p>
+                            <p><strong>3. Data Protection:</strong> We never sell your personal data. All sensitive uploads (Ghana Card, driver licences) are encrypted.</p>
+                            <p><strong>4. Account & Data Deletion:</strong> You have the right to request full permanent erasure of your account and personal records at any time via the "Delete Account" button in your settings or by contacting privacy@kekeride.com.</p>
+                          </div>
+                        </details>
+                        <details className="group p-3.5 text-xs">
+                          <summary className="font-semibold text-slate-800 cursor-pointer list-none flex justify-between items-center">
+                            <span>Terms of Service</span>
+                            <span className="text-amber-500 font-bold group-open:rotate-180 transition-transform">▼</span>
+                          </summary>
+                          <div className="mt-3 text-[11px] leading-relaxed text-slate-600 space-y-2 border-t pt-2 border-slate-100">
+                            <p>By using Keke Ride as a passenger or driver partner, you agree to respect local transportation regulations, treat all users courteously, and pay or collect agreed fares fairly.</p>
+                          </div>
+                        </details>
+                        <a href="mailto:support@kekeride.com" className="block p-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                          Contact Support (support@kekeride.com)
                         </a>
                       </div>
                     </div>
@@ -2323,6 +2338,21 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
                               <option value="fat">Fante (Cape Coast)</option>
                             </select>
                           </label>
+                        </div>
+
+                        <div className="pt-4 border-t border-red-100">
+                          <h4 className="text-xs font-bold text-red-700">Account Termination</h4>
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            Permanently delete your driver partner account and profile. This action cannot be reversed.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void deleteAccount()}
+                            disabled={deletingAccount}
+                            className="mt-3 w-full rounded-xl border border-red-200 bg-red-50/70 py-2.5 text-xs font-bold text-red-600 hover:bg-red-100 transition-colors"
+                          >
+                            {deletingAccount ? 'Deleting Driver Account...' : 'Delete Driver Account Permanently'}
+                          </button>
                         </div>
                       </section>
                     </div>

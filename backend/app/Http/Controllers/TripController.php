@@ -114,6 +114,7 @@ class TripController extends Controller
 
         $ownershipColumn = $user->role === 'passenger' ? 'passenger_id' : 'rider_id';
         $trip = Trip::query()
+            ->with(['rider:id,name,phone'])
             ->where($ownershipColumn, $user->id)
             ->whereIn('status', ['searching', 'accepted', 'arrived', 'started'])
             ->select([
@@ -593,6 +594,8 @@ class TripController extends Controller
             FROM trips WHERE id = ?
         ', [$trip->id]);
 
+        $trip->load('rider:id,name,phone');
+
         // Ping the passenger's mobile app over WebSockets to let them know the driver is on the way
         try {
             event(new TripAccepted($trip));
@@ -734,6 +737,8 @@ class TripController extends Controller
 
             return $trip;
         });
+
+        $trip->load('rider:id,name,phone');
 
         event(new TripStatusUpdated($trip));
 

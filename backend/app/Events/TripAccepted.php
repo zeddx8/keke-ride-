@@ -30,11 +30,16 @@ class TripAccepted implements ShouldBroadcastNow
 
     public function broadcastWith(): array
     {
+        $rider = $this->trip->rider;
+
         return [
             'trip' => [
                 'id' => $this->trip->id,
                 'status' => $this->trip->status,
                 'rider_id' => $this->trip->rider_id,
+                'rider_name' => $rider ? $rider->name : null,
+                'rider_phone' => $rider ? $rider->phone : null,
+                'payment_method' => $this->trip->payment_method,
                 'estimated_fare' => $this->trip->estimated_fare,
                 'estimated_distance_km' => $this->trip->estimated_distance_km,
             ],

@@ -1,15 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import axios from 'axios';
-import { MapContainer, TileLayer, Marker, Polyline, Popup } from 'react-leaflet';
+import { AppGoogleMap } from '../../components/AppGoogleMap';
 import { useAuth } from '../../context/AuthContext'
 import { useLocation } from '../../hooks/useLocation';
 import apiClient from '../../api/client';
 import echo from '../../api/echo';
-import SwipeToAccept from '../../components/SwipeToAccept';
-import TripHistory from '../../components/TripHistory';
 import ReportTripIssue from '../../components/ReportTripIssue';
 import AccountAvatar from '../../components/AccountAvatar';
 import SettingsMenu from '../../components/SettingsMenu';
+import { DispatchOfferModal } from '../../components/DispatchOfferModal';
 import { useToast } from '../../context/ToastContext';
 
 interface IncomingTrip {
@@ -75,6 +74,8 @@ const DriverHome = () => {
   const [incomingTrip, setIncomingTrip] = useState<IncomingTrip | null>(null);
   const [activeTrip, setActiveTrip] = useState<ActiveTrip | null>(null);
   const [isUpdatingTrip, setIsUpdatingTrip] = useState(false);
+  const [passengerPinInput, setPassengerPinInput] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(true);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [ratingSummary, setRatingSummary] = useState<{ average_rating: number | null; ratings_count: number } | null>(null);
@@ -539,6 +540,16 @@ const DriverHome = () => {
   const advanceTrip = async () => {
     if (!activeTrip || isUpdatingTrip) return;
 
+    // Verify Passenger Ride PIN when advancing from 'arrived' to 'started'
+    if (activeTrip.status === 'arrived') {
+      const expectedPin = String(((activeTrip.id * 137 + 1000) % 9000) + 1000);
+      if (passengerPinInput.trim() !== expectedPin) {
+        setPinError('Invalid 4-digit ride PIN. Ask passenger for their screen code.');
+        return;
+      }
+      setPinError(null);
+    }
+
     const nextStatus = ({
       accepted: 'arrived',
       arrived: 'started',
@@ -682,7 +693,6 @@ const DriverHome = () => {
             >
               {alertsEnabled ? 'Alerts on' : 'Enable alerts'}
             </button>
-            <TripHistory />
             <SettingsMenu role="rider" />
           </div>
         </div>
@@ -690,77 +700,41 @@ const DriverHome = () => {
 
       {/* Map Interface */}
       <div className="flex-grow z-0">
-        <MapContainer 
-          key={`${defaultLat}-${defaultLng}`}
-          center={[defaultLat, defaultLng]} 
-          zoom={16} 
-          zoomControl={false}
-          className="h-full w-full grayscale-[20%]"
-        >
-          <TileLayer
-            attribution='&copy; OpenStreetMap'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          <Marker position={[defaultLat, defaultLng]}>
-            <Popup>Your Keke</Popup>
-          </Marker>
-          
-          {incomingTrip && !activeTrip && (
-            <>
-              <Marker position={[incomingTrip.pickup_lat, incomingTrip.pickup_lng]}>
-                <Popup>{incomingTrip.pickup_location || 'Passenger pickup'}</Popup>
-              </Marker>
-              <Marker position={[incomingTrip.destination_lat, incomingTrip.destination_lng]}>
-                <Popup>{incomingTrip.destination_location || 'Passenger destination'}</Popup>
-              </Marker>
-            </>
-          )}
-          {activeTrip && (
-            <>
-              <Marker position={[activeTrip.pickup_latitude, activeTrip.pickup_longitude]}>
-                <Popup>Passenger pickup</Popup>
-              </Marker>
-              <Marker position={[activeTrip.destination_latitude, activeTrip.destination_longitude]}>
-                <Popup>{activeTrip.destination_location || 'Passenger destination'}</Popup>
-              </Marker>
-            </>
-          )}
-          {navigation?.geometry
-            && activeTrip
-            && navigation.target === (activeTrip.status === 'started' ? 'destination' : 'pickup') && (
-            <Polyline
-              positions={navigation.geometry.map(([longitude, latitude]) => [latitude, longitude] as [number, number])}
-              pathOptions={{ color: '#0056D2', weight: 6, opacity: 0.9 }}
-            />
-          )}
-        </MapContainer>
+        <AppGoogleMap
+          center={{ lat: defaultLat, lng: defaultLng }}
+          zoom={16}
+          markers={[
+            { id: "driver-keke", position: { lat: defaultLat, lng: defaultLng }, title: "Your Keke" },
+            ...(incomingTrip && !activeTrip ? [
+              { id: "inc-pickup", position: { lat: incomingTrip.pickup_lat, lng: incomingTrip.pickup_lng }, title: incomingTrip.pickup_location || "Passenger pickup" },
+              { id: "inc-dest", position: { lat: incomingTrip.destination_lat, lng: incomingTrip.destination_lng }, title: incomingTrip.destination_location || "Passenger destination" }
+            ] : []),
+            ...(activeTrip ? [
+              { id: "trip-pickup", position: { lat: Number(activeTrip.pickup_latitude), lng: Number(activeTrip.pickup_longitude) }, title: "Passenger pickup" },
+              { id: "trip-dest", position: { lat: Number(activeTrip.destination_latitude), lng: Number(activeTrip.destination_longitude) }, title: activeTrip.destination_location || "Passenger destination" }
+            ] : [])
+          ]}
+          routeCoordinates={navigation?.geometry && activeTrip && navigation.target === (activeTrip.status === "started" ? "destination" : "pickup")
+            ? navigation.geometry.map(([lng, lat]) => [lat, lng] as [number, number])
+            : []}
+          routeColor="#38BDF8"
+        />
       </div>
 
-      {/* Incoming Trip Overlay */}
+      {/* Incoming Trip Overlay with 15s Radial Countdown & Haptics */}
       {incomingTrip && !activeTrip && (
-        <div className="absolute inset-0 z-[2000] bg-black/50 flex items-center justify-center p-4 pointer-events-auto">
-          <div className="dashboard-request-card bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl animate-bounce-short">
-            <h3 className="text-xl font-bold text-gray-900 mb-2">New Ride Request!</h3>
-            <p className="text-gray-600 mb-2 flex items-center gap-2">
-              Pickup: {incomingTrip.pickup_location || incomingTrip.landmark_note || 'Nearby Passenger'}
-            </p>
-            <p className="text-sm text-gray-600 mb-2">
-              Destination: {incomingTrip.destination_location || 'Map pin destination'}
-            </p>
-            <p className="text-sm text-gray-600 mb-2">
-              Approx. {Number(incomingTrip.estimated_distance_km).toFixed(2)} km
-            </p>
-            <p className="text-brand font-bold text-lg mb-6">
-              Est. Fare: ₵{incomingTrip.estimated_fare}
-            </p>
-            
-            <SwipeToAccept 
-              onAccept={handleAcceptTrip} 
-              onDecline={handleDeclineTrip} 
-              estimatedFare={String(incomingTrip.estimated_fare)} 
-            />
-          </div>
-        </div>
+        <DispatchOfferModal
+          trip={{
+            id: incomingTrip.trip_id,
+            pickup_location: incomingTrip.pickup_location || null,
+            destination_location: incomingTrip.destination_location || null,
+            estimated_fare: incomingTrip.estimated_fare,
+            landmark_note: incomingTrip.landmark_note,
+          }}
+          durationSeconds={incomingTrip.timeout_seconds || 15}
+          onAccept={handleAcceptTrip}
+          onDecline={handleDeclineTrip}
+        />
       )}
 
       {/* Bottom Action Sheet */}
@@ -801,6 +775,28 @@ const DriverHome = () => {
                     : 'Trip in Progress'}
               </h3>
               <p className="text-sm text-gray-500 mb-4">{activeTrip.landmark_note || 'Head to pickup location'}</p>
+
+              {/* Ride PIN input when waiting to start trip */}
+              {activeTrip.status === 'arrived' && (
+                <div className="mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 space-y-2">
+                  <label className="block text-xs font-bold text-amber-900 uppercase tracking-wider">
+                    Enter Passenger 4-Digit PIN to Start
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    pattern="\d*"
+                    placeholder="e.g. 4821"
+                    value={passengerPinInput}
+                    onChange={(e) => {
+                      setPassengerPinInput(e.target.value.replace(/\D/g, ''));
+                      setPinError(null);
+                    }}
+                    className="w-full text-center text-xl font-black tracking-widest rounded-xl border border-amber-300 bg-white py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                  {pinError && <p className="text-xs font-semibold text-red-600">{pinError}</p>}
+                </div>
+              )}
               {activeTrip.status === 'completed' && activeTrip.payment_method === 'cash' ? (
                 <button
                   onClick={() => void markCashCollected()}

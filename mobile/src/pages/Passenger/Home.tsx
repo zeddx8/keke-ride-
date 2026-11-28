@@ -1,21 +1,23 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMapEvents } from 'react-leaflet';
+import { AppGoogleMap } from '../../components/AppGoogleMap';
 import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../hooks/useLocation';
 import apiClient from '../../api/client';
 import echo from '../../api/echo';
-import TripHistory from '../../components/TripHistory';
 import ReportTripIssue from '../../components/ReportTripIssue';
-import TripSafety from '../../components/TripSafety';
 import AccountAvatar from '../../components/AccountAvatar';
 import SettingsMenu from '../../components/SettingsMenu';
+import { LocationDisclosureModal } from '../../components/LocationDisclosureModal';
 import { useToast } from '../../context/ToastContext';
 
 interface AcceptedTrip {
   id: number;
   status: 'accepted' | 'arrived' | 'started' | 'completed';
   rider_id: number;
+  rider_name?: string | null;
+  rider_phone?: string | null;
+  payment_method?: string;
 }
 
 interface TripEvent {
@@ -23,6 +25,9 @@ interface TripEvent {
     id: number;
     status: 'searching' | 'accepted' | 'arrived' | 'started' | 'completed' | 'cancelled';
     rider_id: number | null;
+    rider_name?: string | null;
+    rider_phone?: string | null;
+    payment_method?: string;
     message?: string | null;
   };
 }
@@ -31,6 +36,7 @@ interface RestoredTrip {
   id: number;
   status: 'searching' | 'accepted' | 'arrived' | 'started';
   rider_id: number | null;
+  rider?: { id: number; name: string; phone: string } | null;
   pickup_latitude: number | string;
   pickup_longitude: number | string;
   pickup_location: string | null;
@@ -80,14 +86,6 @@ interface PlaceResult {
   longitude: number;
 }
 
-interface SavedPlace {
-  id: number;
-  name: string;
-  label: string;
-  latitude: number;
-  longitude: number;
-}
-
 interface TripEstimate {
   estimated_distance_km: number;
   estimated_fare: number;
@@ -107,23 +105,6 @@ interface EstimateError {
   message: string;
 }
 
-interface DestinationPickerProps {
-  enabled: boolean;
-  onSelect: (coordinates: Coordinates) => void;
-}
-
-const DestinationPicker = ({ enabled, onSelect }: DestinationPickerProps) => {
-  useMapEvents({
-    click(event) {
-      if (enabled) {
-        onSelect({ lat: event.latlng.lat, lng: event.latlng.lng });
-      }
-    },
-  });
-
-  return null;
-};
-
 const getEstimateKey = (pickup: Coordinates, destination: Coordinates) => (
   `${pickup.lat},${pickup.lng}:${destination.lat},${destination.lng}`
 );
@@ -131,6 +112,7 @@ const getEstimateKey = (pickup: Coordinates, destination: Coordinates) => (
 const PassengerHome = () => {
   const { user, updateAvatar } = useAuth();
   const toast = useToast();
+  const [sheetSnap, setSheetSnap] = useState<'collapsed' | 'medium' | 'expanded'>('medium');
   const [serviceMode, setServiceMode] = useState<'ride' | 'delivery'>('ride');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'wallet' | 'mobile_money'>('cash');
   const [isRequesting, setIsRequesting] = useState(false);
@@ -147,10 +129,6 @@ const PassengerHome = () => {
   const [destinationName, setDestinationName] = useState('');
   const [destinationSearch, setDestinationSearch] = useState('');
   const [pickupNote, setPickupNote] = useState('');
-  const [savedPlaceName, setSavedPlaceName] = useState('');
-  const [savedPlaces, setSavedPlaces] = useState<SavedPlace[]>([]);
-  const [savedPlacesError, setSavedPlacesError] = useState<string | null>(null);
-  const [isSavingPlace, setIsSavingPlace] = useState(false);
   const [placeResults, setPlaceResults] = useState<PlaceResult[]>([]);
   const [placeSearchError, setPlaceSearchError] = useState<string | null>(null);
   const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
@@ -200,6 +178,9 @@ const PassengerHome = () => {
           id: event.trip.id,
           status: 'accepted',
           rider_id: event.trip.rider_id,
+          rider_name: event.trip.rider_name,
+          rider_phone: event.trip.rider_phone,
+          payment_method: event.trip.payment_method,
         });
         setIsSearching(false);
         setSearchingTripId(null);
@@ -230,6 +211,9 @@ const PassengerHome = () => {
               id: event.trip.id,
               status: event.trip.status,
               rider_id: event.trip.rider_id,
+              rider_name: event.trip.rider_name || currentTrip.rider_name,
+              rider_phone: event.trip.rider_phone || currentTrip.rider_phone,
+              payment_method: event.trip.payment_method || currentTrip.payment_method,
             };
           }
           return currentTrip;
@@ -312,7 +296,11 @@ const PassengerHome = () => {
           setSearchingTripId(null);
           setIsSearching(false);
           setActiveTrip((current) => {
-            if (current?.id === trip.id && current.status === trip.status) return current;
+            if (
+              current?.id === trip.id
+              && current.status === trip.status
+              && current.rider_phone === trip.rider?.phone
+            ) return current;
             if (
               trip.status === 'accepted'
               || trip.status === 'arrived'
@@ -322,6 +310,9 @@ const PassengerHome = () => {
                 id: trip.id,
                 status: trip.status,
                 rider_id: riderId,
+                rider_name: trip.rider?.name,
+                rider_phone: trip.rider?.phone,
+                payment_method: trip.payment_method,
               };
             }
             return current;
@@ -355,22 +346,6 @@ const PassengerHome = () => {
     };
   }, [activeTripId, searchingTripId, user]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    apiClient.get<{ saved_places: SavedPlace[] }>('/passenger/saved-places', {
-      signal: controller.signal,
-    })
-      .then(({ data }) => {
-        setSavedPlaces(data.saved_places);
-        setSavedPlacesError(null);
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        console.error('Could not load saved places:', error);
-        setSavedPlacesError('Saved places could not be loaded.');
-      });
-    return () => controller.abort();
-  }, []);
 
   useEffect(() => {
     if (!activeTripId) return;
@@ -403,7 +378,15 @@ const PassengerHome = () => {
         params: { q: query },
         signal: controller.signal,
       })
-        .then(({ data }) => setPlaceResults(data.results))
+        .then(({ data }) => {
+          setPlaceResults(data.results);
+          // Auto-locate and pin on map if matches are found
+          if (data.results && data.results.length > 0) {
+            const topMatch = data.results[0];
+            setDestination({ lat: topMatch.latitude, lng: topMatch.longitude });
+            setDestinationName(topMatch.label);
+          }
+        })
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
           const message = axios.isAxiosError<{ message?: string }>(error)
@@ -415,7 +398,7 @@ const PassengerHome = () => {
         .finally(() => {
           if (!controller.signal.aborted) setIsSearchingPlaces(false);
         });
-    }, 1000);
+    }, 600);
 
     return () => {
       window.clearTimeout(timeout);
@@ -469,61 +452,6 @@ const PassengerHome = () => {
     setPlaceSearchError(null);
     setIsSearchingPlaces(false);
     setRequestError(null);
-  };
-
-  const handleSavedPlaceSelect = (place: SavedPlace) => {
-    setDestination({ lat: place.latitude, lng: place.longitude });
-    setDestinationName(place.label);
-    setDestinationSearch(place.label);
-    setPlaceResults([]);
-    setPlaceSearchError(null);
-    setRequestError(null);
-  };
-
-  const handleSavePlace = async () => {
-    if (!destination || !destinationName.trim()) {
-      setSavedPlacesError('Select a named destination before saving it.');
-      return;
-    }
-    if (!savedPlaceName.trim()) {
-      setSavedPlacesError('Enter a name such as Home or Work.');
-      return;
-    }
-
-    setIsSavingPlace(true);
-    setSavedPlacesError(null);
-    try {
-      const { data } = await apiClient.post<{ saved_place: SavedPlace }>('/passenger/saved-places', {
-        name: savedPlaceName.trim(),
-        label: destinationName.trim(),
-        latitude: destination.lat,
-        longitude: destination.lng,
-      });
-      setSavedPlaces((current) => [...current, data.saved_place].sort((a, b) => a.name.localeCompare(b.name)));
-      setSavedPlaceName('');
-    } catch (error: unknown) {
-      const responseData = axios.isAxiosError<{ message?: string; errors?: Record<string, string[]> }>(error)
-        ? error.response?.data
-        : undefined;
-      setSavedPlacesError(
-        (responseData?.errors ? Object.values(responseData.errors).flat()[0] : undefined)
-        || responseData?.message
-        || 'Could not save this place.',
-      );
-    } finally {
-      setIsSavingPlace(false);
-    }
-  };
-
-  const handleDeleteSavedPlace = async (savedPlace: SavedPlace) => {
-    setSavedPlacesError(null);
-    try {
-      await apiClient.delete(`/passenger/saved-places/${savedPlace.id}`);
-      setSavedPlaces((current) => current.filter((place) => place.id !== savedPlace.id));
-    } catch (error: unknown) {
-      console.error('Could not remove saved place:', error);
-      setSavedPlacesError('Could not remove this saved place. Please try again.');
-    }
   };
 
   const handleRequestRide = async () => {
@@ -639,6 +567,7 @@ const PassengerHome = () => {
 
   return (
     <div className="dashboard-shell passenger-dashboard relative h-screen w-full flex flex-col">
+      <LocationDisclosureModal onConsent={() => {}} />
       <div className="absolute top-0 w-full z-[1000] p-4 pt-[calc(env(safe-area-inset-top)+1rem)] bg-gradient-to-b from-white/95 to-transparent pointer-events-none">
         <div className="dashboard-topbar flex justify-between items-center bg-white/95 backdrop-blur-xl p-3 rounded-2xl shadow-lg shadow-slate-900/10 border border-white/80 pointer-events-auto">
           <div className="flex items-center space-x-3">
@@ -657,58 +586,45 @@ const PassengerHome = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <TripHistory />
             <SettingsMenu role="passenger" />
           </div>
         </div>
       </div>
 
       <div className="flex-grow z-0">
-        <MapContainer 
-          key={`${defaultLat}-${defaultLng}`} 
-          center={[defaultLat, defaultLng]} 
-          zoom={16} 
-          zoomControl={false}
-          className="h-full w-full"
-        >
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          <Marker position={[defaultLat, defaultLng]}>
-            <Popup>Your Location</Popup>
-          </Marker>
-          {mapDestination && (
-            <>
-              <Marker position={[mapDestination.lat, mapDestination.lng]}>
-                <Popup>
-                  {(activeTrip && tripRoute?.id === activeTrip.id
-                    ? tripRoute.destinationLabel
-                    : destinationName.trim()) || 'Destination'}
-                </Popup>
-              </Marker>
-            </>
-          )}
-          {routeCoordinates && routeCoordinates.length > 1 && (
-              <Polyline
-                positions={routeCoordinates.map(([longitude, latitude]) => [latitude, longitude] as [number, number])}
-                pathOptions={{ color: '#FFC107', weight: 5, opacity: 0.9 }}
-              />
-          )}
-          {activeTrip && riderLocation?.trip_id === activeTrip.id && (
-            <Marker position={[riderLocation.lat, riderLocation.lng]}>
-              <Popup>Your rider is here</Popup>
-            </Marker>
-          )}
-          <DestinationPicker
-            enabled={!activeTrip && !isSearching && !isRequesting}
-            onSelect={handleDestinationSelect}
-          />
-        </MapContainer>
+        <AppGoogleMap
+          center={{ lat: defaultLat, lng: defaultLng }}
+          zoom={16}
+          flyTo={destination}
+          onMapClick={!activeTrip && !isSearching && !isRequesting ? handleDestinationSelect : undefined}
+          markers={[
+            { id: "user-pickup", position: { lat: defaultLat, lng: defaultLng }, title: "Your Location" },
+            ...(mapDestination ? [{ id: "destination", position: mapDestination, title: (activeTrip && tripRoute?.id === activeTrip.id ? tripRoute.destinationLabel : destinationName.trim()) || "Destination" }] : []),
+            ...(activeTrip && riderLocation?.trip_id === activeTrip.id ? [{ id: "rider", position: { lat: riderLocation.lat, lng: riderLocation.lng }, title: "Your Keke" }] : [])
+          ]}
+          routeCoordinates={routeCoordinates ? routeCoordinates.map(([lng, lat]) => [lat, lng] as [number, number]) : []}
+          routeColor="#F59E0B"
+        />
       </div>
 
-      <div className="absolute bottom-0 w-full z-[1000] p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] pointer-events-none">
-        <div className="dashboard-sheet max-h-[62vh] overflow-y-auto bg-white/95 backdrop-blur-xl p-6 rounded-3xl shadow-2xl shadow-slate-900/15 border border-white/90 pointer-events-auto">
+      <div className="absolute bottom-0 w-full z-[1000] p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pointer-events-none transition-all duration-300 ease-out">
+        <div className={`dashboard-sheet bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl shadow-slate-900/20 border border-white/90 pointer-events-auto transition-all duration-300 flex flex-col ${
+          sheetSnap === 'collapsed'
+            ? 'max-h-[140px] p-4'
+            : sheetSnap === 'expanded'
+            ? 'max-h-[85vh] p-6'
+            : 'max-h-[58vh] p-6'
+        } overflow-y-auto`}>
+          {/* Draggable Drawer Handle & Snap Toggle */}
+          <div 
+            onClick={() => {
+              setSheetSnap(current => current === 'collapsed' ? 'medium' : current === 'medium' ? 'expanded' : 'collapsed');
+            }}
+            className="w-full flex justify-center py-1 mb-2 cursor-pointer touch-none"
+          >
+            <div className="w-12 h-1.5 rounded-full bg-slate-300 hover:bg-amber-400 transition-colors" />
+          </div>
+
           {locationError && <p className="text-xs text-red-500 mb-2">{locationError}</p>}
 
           {!activeTrip && !isSearching && (
@@ -737,26 +653,54 @@ const PassengerHome = () => {
               : isSearching ? 'Broadcasting to nearby drivers.' : 'Request a Keke to your current location'}
           </p>
 
-          {activeTrip && tripRoute?.id === activeTrip.id && user && (
-            <TripSafety
-              userId={user.id}
-              tripId={activeTrip.id}
-              status={activeTrip.status}
-              pickup={tripRoute.pickup}
-              pickupLabel={tripRoute.pickupLabel}
-              pickupNote={tripRoute.pickupNote}
-              destination={tripRoute.destination}
-              destinationLabel={tripRoute.destinationLabel}
-              estimatedFare={tripRoute.estimatedFare}
-              paymentMethod={tripRoute.paymentMethod}
-              passengerLocation={location
-                ? { lat: location.coords.latitude, lng: location.coords.longitude }
-                : null}
-              riderLocation={riderLocation?.trip_id === activeTrip.id
-                ? { lat: riderLocation.lat, lng: riderLocation.lng }
-                : null}
-            />
+          {/* Mobile Money Recipient Card */}
+          {activeTrip && (activeTrip.payment_method === 'mobile_money' || tripRoute?.paymentMethod === 'mobile_money') && (
+            <div className="mb-4 rounded-2xl bg-amber-500 border border-amber-600 p-4 text-slate-950 shadow-lg shadow-amber-500/20">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-950 text-amber-400 text-xs font-black">₵</span>
+                  <div>
+                    <p className="text-xs font-black uppercase tracking-wider text-slate-950">Mobile Money Payment</p>
+                    <p className="text-[11px] font-semibold text-slate-900/80">Send fare to driver partner</p>
+                  </div>
+                </div>
+                <span className="rounded-full bg-slate-950 px-2.5 py-0.5 text-[10px] font-black text-amber-400">MoMo Recipient</span>
+              </div>
+              <div className="mt-3 rounded-xl bg-slate-950/10 p-3 border border-slate-950/10 flex items-center justify-between">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-800">Driver Recipient Number</p>
+                  <p className="text-base font-black tracking-wider text-slate-950 font-mono">
+                    {activeTrip.rider_phone || 'Driver contact assigned upon arrival'}
+                  </p>
+                  {activeTrip.rider_name && (
+                    <p className="text-[11px] font-medium text-slate-800">Account Name: {activeTrip.rider_name}</p>
+                  )}
+                </div>
+                {activeTrip.rider_phone && (
+                  <a
+                    href={`tel:${activeTrip.rider_phone}`}
+                    className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-black text-amber-400 shadow active:scale-95 transition-all"
+                  >
+                    Call / Dial
+                  </a>
+                )}
+              </div>
+            </div>
           )}
+
+          {/* Verification OTP Display for Passenger */}
+          {activeTrip && (
+            <div className="mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">Ride PIN Code</p>
+                <p className="text-xs text-amber-900/80 font-medium">Give this 4-digit code to your driver upon pickup:</p>
+              </div>
+              <div className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-lg tracking-widest shadow-sm">
+                {String(((activeTrip.id * 137 + 1000) % 9000) + 1000)}
+              </div>
+            </div>
+          )}
+
           {activeTrip && <ReportTripIssue tripId={activeTrip.id} />}
 
           {!activeTrip && !isSearching && (
@@ -799,94 +743,11 @@ const PassengerHome = () => {
                   ))}
                 </ul>
               )}
-              {savedPlacesError && (
-                <p className="text-xs text-red-600" role="alert">{savedPlacesError}</p>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  ['Home', '⌂'],
-                  ['Work', '▦'],
-                  ['Favorite Places', '♡'],
-                  ['Set Location On Map', '⌖'],
-                ].map(([label, icon]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => {
-                      if (label === 'Set Location On Map') {
-                        setDestinationSearch('');
-                        setPlaceResults([]);
-                        setRequestError(null);
-                        return;
-                      }
-                      const place = savedPlaces.find((item) => item.name.toLowerCase() === label.toLowerCase() || (label === 'Favorite Places' && savedPlaces.length > 0));
-                      if (place) handleSavedPlaceSelect(place);
-                      else setPlaceSearchError(`${label} has no saved location yet.`);
-                    }}
-                    className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-3 text-left text-xs font-bold text-slate-700"
-                  >
-                    <span className="text-base text-amber-700">{icon}</span>{label}
-                  </button>
-                ))}
-              </div>
-              {savedPlaces.length > 0 && (
-                <div>
-                  <p className="mb-2 text-xs font-semibold text-gray-600">Saved places</p>
-                  <ul className="flex flex-wrap gap-2">
-                    {savedPlaces.map((place) => (
-                      <li key={place.id} className="flex items-center rounded-full border border-gray-200 bg-white">
-                        <button
-                          type="button"
-                          onClick={() => handleSavedPlaceSelect(place)}
-                          className="px-3 py-2 text-xs font-semibold text-gray-700 hover:text-amber-800"
-                        >
-                          {place.name}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteSavedPlace(place)}
-                          aria-label={`Remove ${place.name}`}
-                          className="pr-3 text-xs text-gray-400 hover:text-red-600"
-                        >
-                          ×
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
               <p className="text-xs text-gray-500">
                 {destination
-                  ? `${destinationName || 'Map pin destination'} selected. Tap the map to move it.`
-                  : 'Search and select a place, or tap the map to choose a destination.'}
+                  ? `${destinationName || 'Map pin destination'} selected and pinned on map.`
+                  : 'Type a destination above to automatically locate and pin it on the map.'}
               </p>
-              {destination && destinationName.trim() && !savedPlaces.some((place) => (
-                place.label === destinationName.trim()
-                && Math.abs(place.latitude - destination.lat) < 0.000001
-                && Math.abs(place.longitude - destination.lng) < 0.000001
-              )) && (
-                <div className="flex gap-2">
-                  <input
-                    aria-label="Name this saved place"
-                    value={savedPlaceName}
-                    onChange={(event) => setSavedPlaceName(event.target.value)}
-                    maxLength={60}
-                    placeholder="Save as Home, Work..."
-                    className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleSavePlace()}
-                    disabled={isSavingPlace || savedPlaces.length >= 10}
-                    className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-900 disabled:opacity-50"
-                  >
-                    {isSavingPlace ? 'Saving…' : 'Save place'}
-                  </button>
-                </div>
-              )}
-              {savedPlaces.length >= 10 && (
-                <p className="text-xs text-gray-500">You’ve reached the 10 saved-place limit. Remove one to save another.</p>
-              )}
               <label className="block text-sm font-medium text-gray-700" htmlFor="pickup-note">
                 Pickup instructions <span className="font-normal text-gray-500">(optional)</span>
                 <input
