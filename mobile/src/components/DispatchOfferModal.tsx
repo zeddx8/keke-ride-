@@ -22,7 +22,7 @@ interface DispatchOfferModalProps {
 
 export const DispatchOfferModal: React.FC<DispatchOfferModalProps> = ({
   trip,
-  durationSeconds = 15,
+  durationSeconds = 60,
   onAccept,
   onDecline,
 }) => {

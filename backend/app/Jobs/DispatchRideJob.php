@@ -21,7 +21,7 @@ class DispatchRideJob implements ShouldQueue
 
     public $trip;
     public $riderIds;
-    public $timeoutSeconds = 20;
+    public $timeoutSeconds = 60;
 
     public function __construct(Trip $trip, array $riderIds)
     {

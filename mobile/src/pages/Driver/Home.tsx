@@ -741,7 +741,7 @@ const DriverHome = () => {
         />
       </div>
 
-      {/* Incoming Trip Overlay with 15s Radial Countdown & Haptics */}
+      {/* Incoming Trip Overlay with 60s Radial Countdown & Haptics */}
       {incomingTrip && !activeTrip && (
         <DispatchOfferModal
           trip={{
@@ -757,7 +757,7 @@ const DriverHome = () => {
             recipient_phone: incomingTrip.recipient_phone,
             delivery_instructions: incomingTrip.delivery_instructions,
           }}
-          durationSeconds={incomingTrip.timeout_seconds || 15}
+          durationSeconds={incomingTrip.timeout_seconds || 60}
           onAccept={handleAcceptTrip}
           onDecline={handleDeclineTrip}
         />

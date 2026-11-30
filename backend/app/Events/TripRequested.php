@@ -19,7 +19,7 @@ class TripRequested implements ShouldBroadcastNow
     public $riderId;
     public $timeoutSeconds;
 
-    public function __construct(Trip $trip, int $riderId, int $timeoutSeconds = 20)
+    public function __construct(Trip $trip, int $riderId, int $timeoutSeconds = 60)
     {
         $this->trip = $trip;
         $this->riderId = $riderId;

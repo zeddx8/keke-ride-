@@ -531,7 +531,7 @@ class TripController extends Controller
 
         // Immediately assign and alert the nearest online driver (0ms latency, no waiting for queue worker)
         $firstRiderId = array_shift($onlineRiderIds);
-        $timeoutSeconds = 20;
+        $timeoutSeconds = 60;
 
         $trip->update([
             'dispatch_rider_id' => $firstRiderId,
