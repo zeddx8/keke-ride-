@@ -8,6 +8,12 @@ interface DispatchOfferModalProps {
     destination_location: string | null;
     estimated_fare: number | string;
     landmark_note?: string | null;
+    service_type?: 'ride' | 'delivery';
+    package_category?: string | null;
+    package_description?: string | null;
+    recipient_name?: string | null;
+    recipient_phone?: string | null;
+    delivery_instructions?: string | null;
   };
   durationSeconds?: number;
   onAccept: () => void;
@@ -85,11 +91,27 @@ export const DispatchOfferModal: React.FC<DispatchOfferModalProps> = ({
             </div>
           </div>
 
-          <span className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-xs font-black uppercase tracking-wider text-amber-400">
+          <span className={`mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
+            trip.service_type === 'delivery'
+              ? 'bg-amber-400 text-slate-950 shadow-md'
+              : 'bg-amber-500/10 border border-amber-500/20 text-amber-400'
+          }`}>
             <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-            New Trip Request
+            {trip.service_type === 'delivery' ? '📦 Package Delivery' : 'New Trip Request'}
           </span>
         </div>
+
+        {trip.service_type === 'delivery' && (
+          <div className="mt-3 rounded-2xl bg-amber-400/10 border border-amber-400/30 p-3 text-xs text-amber-200">
+            <p className="font-bold text-amber-300 uppercase tracking-wider text-[10px]">Package Cargo</p>
+            <p className="mt-0.5 font-semibold text-white">
+              {trip.package_description || `${trip.package_category || 'General'} parcel`}
+            </p>
+            {trip.recipient_name && (
+              <p className="text-[11px] text-amber-200/80 mt-1">Recipient: {trip.recipient_name}</p>
+            )}
+          </div>
+        )}
 
         {/* Financial Fare Preview */}
         <div className="mt-5 rounded-2xl bg-slate-800/80 border border-slate-700/80 p-4 text-center">

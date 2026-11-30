@@ -20,6 +20,12 @@ interface IncomingTrip {
   pickup_location?: string | null;
   destination_location?: string | null;
   landmark_note: string | null;
+  service_type?: 'ride' | 'delivery';
+  package_category?: string | null;
+  package_description?: string | null;
+  recipient_name?: string | null;
+  recipient_phone?: string | null;
+  delivery_instructions?: string | null;
   estimated_fare: number | string;
   estimated_distance_km: number | string;
   timeout_seconds: number;
@@ -47,6 +53,13 @@ interface ActiveTrip {
   id: number;
   status: 'accepted' | 'arrived' | 'started' | 'completed';
   rider_id: number;
+  service_type?: 'ride' | 'delivery';
+  package_category?: string | null;
+  package_description?: string | null;
+  recipient_name?: string | null;
+  recipient_phone?: string | null;
+  delivery_instructions?: string | null;
+  delivery_pin?: string | null;
   payment_method?: string;
   payment_status?: 'pending' | 'collected';
   pickup_latitude: number;
@@ -540,11 +553,18 @@ const DriverHome = () => {
   const advanceTrip = async () => {
     if (!activeTrip || isUpdatingTrip) return;
 
-    // Verify Passenger Ride PIN when advancing from 'arrived' to 'started'
-    if (activeTrip.status === 'arrived') {
+    // Verify Passenger Ride PIN or Delivery Handover PIN
+    if (activeTrip.status === 'arrived' && activeTrip.service_type !== 'delivery') {
       const expectedPin = String(((activeTrip.id * 137 + 1000) % 9000) + 1000);
       if (passengerPinInput.trim() !== expectedPin) {
         setPinError('Invalid 4-digit ride PIN. Ask passenger for their screen code.');
+        return;
+      }
+      setPinError(null);
+    } else if (activeTrip.status === 'started' && activeTrip.service_type === 'delivery') {
+      const expectedPin = activeTrip.delivery_pin || String(((activeTrip.id * 137 + 1000) % 9000) + 1000);
+      if (passengerPinInput.trim() !== expectedPin) {
+        setPinError('Invalid delivery PIN. Ask the recipient for their delivery code.');
         return;
       }
       setPinError(null);
@@ -730,6 +750,12 @@ const DriverHome = () => {
             destination_location: incomingTrip.destination_location || null,
             estimated_fare: incomingTrip.estimated_fare,
             landmark_note: incomingTrip.landmark_note,
+            service_type: incomingTrip.service_type,
+            package_category: incomingTrip.package_category,
+            package_description: incomingTrip.package_description,
+            recipient_name: incomingTrip.recipient_name,
+            recipient_phone: incomingTrip.recipient_phone,
+            delivery_instructions: incomingTrip.delivery_instructions,
           }}
           durationSeconds={incomingTrip.timeout_seconds || 15}
           onAccept={handleAcceptTrip}
@@ -767,17 +793,46 @@ const DriverHome = () => {
               )}
               <h3 className="text-lg font-bold text-gray-900 mb-1">
                 {activeTrip.status === 'completed'
-                  ? 'Trip Completed'
+                  ? (activeTrip.service_type === 'delivery' ? 'Delivery Completed' : 'Trip Completed')
                   : activeTrip.status === 'accepted'
-                  ? 'Pick up Passenger'
+                  ? (activeTrip.service_type === 'delivery' ? 'Pick up Package' : 'Pick up Passenger')
                   : activeTrip.status === 'arrived'
-                    ? 'Waiting for Passenger'
-                    : 'Trip in Progress'}
+                  ? (activeTrip.service_type === 'delivery' ? 'At Package Pickup Location' : 'Waiting for Passenger')
+                  : (activeTrip.service_type === 'delivery' ? 'Delivering Package' : 'Trip in Progress')}
               </h3>
-              <p className="text-sm text-gray-500 mb-4">{activeTrip.landmark_note || 'Head to pickup location'}</p>
+              <p className="text-sm text-gray-500 mb-2">{activeTrip.landmark_note || 'Head to location'}</p>
 
-              {/* Ride PIN input when waiting to start trip */}
-              {activeTrip.status === 'arrived' && (
+              {/* Delivery Details Card for Driver */}
+              {activeTrip.service_type === 'delivery' && (
+                <div className="mb-4 rounded-2xl bg-amber-50 border border-amber-200 p-3.5 space-y-1 text-xs">
+                  <p className="font-bold text-slate-900 uppercase tracking-wider text-[11px]">📦 Package Cargo</p>
+                  <p className="text-slate-800 font-semibold">{activeTrip.package_description || 'Parcel Delivery'}</p>
+                  {activeTrip.recipient_name && (
+                    <div className="pt-2 flex items-center justify-between border-t border-amber-200/60 mt-1">
+                      <div>
+                        <p className="text-[10px] text-slate-500 font-bold uppercase">Recipient</p>
+                        <p className="font-bold text-slate-900">{activeTrip.recipient_name}</p>
+                      </div>
+                      {activeTrip.recipient_phone && (
+                        <a
+                          href={`tel:${activeTrip.recipient_phone}`}
+                          className="rounded-xl bg-slate-950 px-3 py-1.5 font-bold text-amber-400 text-xs"
+                        >
+                          Call Recipient
+                        </a>
+                      )}
+                    </div>
+                  )}
+                  {activeTrip.delivery_instructions && (
+                    <p className="text-[11px] text-slate-600 italic mt-1">
+                      Instructions: "{activeTrip.delivery_instructions}"
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Ride PIN input when waiting to start trip (passenger ride) */}
+              {activeTrip.status === 'arrived' && activeTrip.service_type !== 'delivery' && (
                 <div className="mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 space-y-2">
                   <label className="block text-xs font-bold text-amber-900 uppercase tracking-wider">
                     Enter Passenger 4-Digit PIN to Start
@@ -787,6 +842,28 @@ const DriverHome = () => {
                     maxLength={4}
                     pattern="\d*"
                     placeholder="e.g. 4821"
+                    value={passengerPinInput}
+                    onChange={(e) => {
+                      setPassengerPinInput(e.target.value.replace(/\D/g, ''));
+                      setPinError(null);
+                    }}
+                    className="w-full text-center text-xl font-black tracking-widest rounded-xl border border-amber-300 bg-white py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                  {pinError && <p className="text-xs font-semibold text-red-600">{pinError}</p>}
+                </div>
+              )}
+
+              {/* Delivery PIN input when completing parcel delivery */}
+              {activeTrip.status === 'started' && activeTrip.service_type === 'delivery' && (
+                <div className="mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 space-y-2">
+                  <label className="block text-xs font-bold text-amber-900 uppercase tracking-wider">
+                    Enter Recipient 4-Digit Delivery PIN to Complete
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={4}
+                    pattern="\d*"
+                    placeholder="e.g. 1234"
                     value={passengerPinInput}
                     onChange={(e) => {
                       setPassengerPinInput(e.target.value.replace(/\D/g, ''));

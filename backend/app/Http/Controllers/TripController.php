@@ -122,6 +122,13 @@ class TripController extends Controller
                 'passenger_id',
                 'rider_id',
                 'status',
+                'service_type',
+                'package_category',
+                'package_description',
+                'recipient_name',
+                'recipient_phone',
+                'delivery_instructions',
+                'delivery_pin',
                 'pickup_location',
                 'destination_location',
                 'landmark_note',
@@ -288,6 +295,13 @@ class TripController extends Controller
                 'id',
                 'rider_id',
                 'status',
+                'service_type',
+                'package_category',
+                'package_description',
+                'recipient_name',
+                'recipient_phone',
+                'delivery_instructions',
+                'delivery_pin',
                 'pickup_location',
                 'destination_location',
                 'landmark_note',
@@ -411,12 +425,24 @@ class TripController extends Controller
             'landmark_note' => 'nullable|string|max:255',
             'destination_location' => 'required|string|max:255',
             'payment_method' => 'sometimes|string|in:cash,wallet,mobile_money',
+            'service_type' => 'sometimes|string|in:ride,delivery',
+            'package_category' => 'nullable|string|max:50',
+            'package_description' => 'nullable|string|max:255',
+            'recipient_name' => 'nullable|string|max:100',
+            'recipient_phone' => 'nullable|string|max:30',
+            'delivery_instructions' => 'nullable|string|max:255',
         ]);
 
         try {
             $quote = $this->calculateQuote($validated, $routing);
         } catch (TripRoutingException $exception) {
             return response()->json(['message' => $exception->getMessage()], $exception->httpStatus);
+        }
+
+        $serviceType = $request->input('service_type', 'ride');
+        // Apply slight delivery base fare difference if delivery
+        if ($serviceType === 'delivery') {
+            $quote['estimated_fare'] = round($quote['estimated_fare'] + 3.00, 2);
         }
 
         $paymentMethod = $request->input('payment_method', $request->user()->payment_method ?: 'cash');
@@ -431,6 +457,8 @@ class TripController extends Controller
         $destLng = (float) $validated['destination_lng'];
         $destLat = (float) $validated['destination_lat'];
 
+        $deliveryPin = $serviceType === 'delivery' ? (string) random_int(1000, 9999) : null;
+
         $trip = Trip::create([
             'passenger_id' => $request->user()->id,
             'pickup_location' => $request->input('pickup_location', 'Current Location'),
@@ -439,6 +467,13 @@ class TripController extends Controller
             'pickup_point' => DB::raw(sprintf("ST_GeomFromText('POINT(%F %F)', 4326)", $pickupLng, $pickupLat)),
             'destination_point' => DB::raw(sprintf("ST_GeomFromText('POINT(%F %F)', 4326)", $destLng, $destLat)),
             'status' => 'searching',
+            'service_type' => $serviceType,
+            'package_category' => $request->input('package_category'),
+            'package_description' => $request->input('package_description'),
+            'recipient_name' => $request->input('recipient_name'),
+            'recipient_phone' => $request->input('recipient_phone'),
+            'delivery_instructions' => $request->input('delivery_instructions'),
+            'delivery_pin' => $deliveryPin,
             'estimated_fare' => $quote['estimated_fare'],
             'estimated_distance_km' => $quote['estimated_distance_km'],
             'route_geometry' => $quote['route_geometry'],
@@ -524,6 +559,10 @@ class TripController extends Controller
         return response()->json([
             'id' => $trip->id,
             'status' => $trip->status,
+            'service_type' => $trip->service_type,
+            'recipient_name' => $trip->recipient_name,
+            'recipient_phone' => $trip->recipient_phone,
+            'delivery_pin' => $trip->delivery_pin,
             'estimated_fare' => $trip->estimated_fare,
             'estimated_distance_km' => $trip->estimated_distance_km,
             'route_geometry' => $trip->route_geometry,
@@ -607,6 +646,13 @@ class TripController extends Controller
             'id' => $trip->id,
             'status' => $trip->status,
             'rider_id' => $trip->rider_id,
+            'service_type' => $trip->service_type,
+            'package_category' => $trip->package_category,
+            'package_description' => $trip->package_description,
+            'recipient_name' => $trip->recipient_name,
+            'recipient_phone' => $trip->recipient_phone,
+            'delivery_instructions' => $trip->delivery_instructions,
+            'delivery_pin' => $trip->delivery_pin,
             'pickup_latitude' => $coords->pickup_lat,
             'pickup_longitude' => $coords->pickup_lng,
             'destination_latitude' => $coords->destination_lat,

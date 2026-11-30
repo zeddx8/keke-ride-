@@ -18,6 +18,10 @@ interface AcceptedTrip {
   rider_name?: string | null;
   rider_phone?: string | null;
   payment_method?: string;
+  service_type?: 'ride' | 'delivery';
+  recipient_name?: string | null;
+  recipient_phone?: string | null;
+  delivery_pin?: string | null;
 }
 
 interface TripEvent {
@@ -28,6 +32,10 @@ interface TripEvent {
     rider_name?: string | null;
     rider_phone?: string | null;
     payment_method?: string;
+    service_type?: 'ride' | 'delivery';
+    recipient_name?: string | null;
+    recipient_phone?: string | null;
+    delivery_pin?: string | null;
     message?: string | null;
   };
 }
@@ -37,6 +45,13 @@ interface RestoredTrip {
   status: 'searching' | 'accepted' | 'arrived' | 'started';
   rider_id: number | null;
   rider?: { id: number; name: string; phone: string } | null;
+  service_type?: 'ride' | 'delivery';
+  package_category?: string | null;
+  package_description?: string | null;
+  recipient_name?: string | null;
+  recipient_phone?: string | null;
+  delivery_instructions?: string | null;
+  delivery_pin?: string | null;
   pickup_latitude: number | string;
   pickup_longitude: number | string;
   pickup_location: string | null;
@@ -129,6 +144,11 @@ const PassengerHome = () => {
   const [destinationName, setDestinationName] = useState('');
   const [destinationSearch, setDestinationSearch] = useState('');
   const [pickupNote, setPickupNote] = useState('');
+  const [packageCategory, setPackageCategory] = useState<'food' | 'groceries' | 'documents' | 'electronics' | 'other'>('food');
+  const [packageDescription, setPackageDescription] = useState('');
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('');
+  const [deliveryInstructions, setDeliveryInstructions] = useState('');
   const [placeResults, setPlaceResults] = useState<PlaceResult[]>([]);
   const [placeSearchError, setPlaceSearchError] = useState<string | null>(null);
   const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
@@ -313,6 +333,10 @@ const PassengerHome = () => {
                 rider_name: trip.rider?.name,
                 rider_phone: trip.rider?.phone,
                 payment_method: trip.payment_method,
+                service_type: trip.service_type,
+                recipient_name: trip.recipient_name,
+                recipient_phone: trip.recipient_phone,
+                delivery_pin: trip.delivery_pin,
               };
             }
             return current;
@@ -496,6 +520,12 @@ const PassengerHome = () => {
         destination_lng: tripDestination.lng,
         destination_location: tripDestinationLabel,
         payment_method: paymentMethod,
+        service_type: serviceMode,
+        package_category: serviceMode === 'delivery' ? packageCategory : null,
+        package_description: serviceMode === 'delivery' ? packageDescription.trim() || null : null,
+        recipient_name: serviceMode === 'delivery' ? recipientName.trim() || null : null,
+        recipient_phone: serviceMode === 'delivery' ? recipientPhone.trim() || null : null,
+        delivery_instructions: serviceMode === 'delivery' ? deliveryInstructions.trim() || null : null,
       });
       
       setSearchingTripId(response.data.id);
@@ -688,15 +718,43 @@ const PassengerHome = () => {
             </div>
           )}
 
-          {/* Verification OTP Display for Passenger */}
+          {/* Delivery Recipient Contact Card for Deliveries */}
+          {activeTrip && activeTrip.service_type === 'delivery' && activeTrip.recipient_phone && (
+            <div className="mb-4 rounded-2xl bg-slate-900 border border-slate-800 p-4 text-white shadow-lg">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-400 text-slate-950 text-xs font-black">📦</span>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-400">Delivery Recipient</p>
+                    <p className="text-sm font-black text-white">{activeTrip.recipient_name || 'Designated Receiver'}</p>
+                  </div>
+                </div>
+                <a
+                  href={`tel:${activeTrip.recipient_phone}`}
+                  className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-300"
+                >
+                  Call Recipient
+                </a>
+              </div>
+              <p className="mt-2 text-xs text-slate-300 font-mono">Phone: {activeTrip.recipient_phone}</p>
+            </div>
+          )}
+
+          {/* Verification OTP Display for Passenger or Delivery PIN */}
           {activeTrip && (
             <div className="mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 flex items-center justify-between">
               <div>
-                <p className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">Ride PIN Code</p>
-                <p className="text-xs text-amber-900/80 font-medium">Give this 4-digit code to your driver upon pickup:</p>
+                <p className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">
+                  {activeTrip.service_type === 'delivery' ? 'Delivery Handover PIN' : 'Ride PIN Code'}
+                </p>
+                <p className="text-xs text-amber-900/80 font-medium">
+                  {activeTrip.service_type === 'delivery'
+                    ? 'Give this code to recipient to confirm delivery completion:'
+                    : 'Give this 4-digit code to your driver upon pickup:'}
+                </p>
               </div>
               <div className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-lg tracking-widest shadow-sm">
-                {String(((activeTrip.id * 137 + 1000) % 9000) + 1000)}
+                {activeTrip.delivery_pin || String(((activeTrip.id * 137 + 1000) % 9000) + 1000)}
               </div>
             </div>
           )}
@@ -760,6 +818,90 @@ const PassengerHome = () => {
                   className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm focus:border-brand focus:outline-none"
                 />
               </label>
+
+              {/* Delivery Specific Package & Recipient Fields */}
+              {serviceMode === 'delivery' && (
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                      Package Category
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(['food', 'groceries', 'documents', 'electronics', 'other'] as const).map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setPackageCategory(cat)}
+                          className={`py-2 px-2.5 rounded-xl text-xs font-bold capitalize transition-all border ${
+                            packageCategory === cat
+                              ? 'bg-amber-400 border-amber-500 text-slate-950 shadow-sm'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Package Item Description
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={packageDescription}
+                      onChange={(e) => setPackageDescription(e.target.value)}
+                      placeholder="e.g. 2 boxes of medicines, parcel in black bag"
+                      className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:border-brand focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Recipient Name
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={recipientName}
+                        onChange={(e) => setRecipientName(e.target.value)}
+                        placeholder="Receiver's name"
+                        className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:border-brand focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Recipient Phone
+                      </label>
+                      <input
+                        type="tel"
+                        maxLength={20}
+                        value={recipientPhone}
+                        onChange={(e) => setRecipientPhone(e.target.value)}
+                        placeholder="e.g. 0551234567"
+                        className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:border-brand focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Delivery Instructions for Driver
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={deliveryInstructions}
+                      onChange={(e) => setDeliveryInstructions(e.target.value)}
+                      placeholder="e.g. Call recipient upon arrival, leave with security"
+                      className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:border-brand focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
               {isEstimating && <p className="text-sm text-gray-500">Calculating estimate...</p>}
               {currentEstimateError && (
                 <div className="flex items-center justify-between gap-3">
@@ -796,13 +938,6 @@ const PassengerHome = () => {
           )}
           {searchNotice && <p className="mb-3 text-sm text-gray-600">{searchNotice}</p>}
           
-          {serviceMode === 'delivery' ? (
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-6 text-center">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white text-3xl shadow-sm">♙</div>
-              <p className="mt-3 font-bold text-slate-900">No deliveries booked</p>
-              <p className="mt-1 text-xs text-slate-500">Delivery booking is not available yet.</p>
-            </div>
-          ) : (
           <button
             onClick={handleRequestRide}
             disabled={isRequesting || isSearching || !!activeTrip || !destination || !estimate}
@@ -811,20 +946,19 @@ const PassengerHome = () => {
             {isRequesting ? (
               <div className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></div>
             ) : activeTrip ? (
-              'Trip Active'
+              serviceMode === 'delivery' ? 'Delivery In Progress' : 'Trip Active'
             ) : isSearching ? (
-              'Searching...'
+              serviceMode === 'delivery' ? 'Finding Delivery Driver...' : 'Searching...'
             ) : !destination ? (
-              'Choose destination on map'
+              'Choose drop-off location on map'
             ) : isEstimating ? (
               'Calculating fare...'
             ) : currentEstimateError ? (
               'Retry fare estimate'
             ) : (
-              'Review ride details'
+              serviceMode === 'delivery' ? 'Review delivery details' : 'Review ride details'
             )}
           </button>
-          )}
           {!activeTrip && !isSearching && (
             <p className="mt-2 text-center text-xs text-gray-500">
               You can cancel while searching, before a rider accepts. After acceptance, cancellation is not available in the app.
