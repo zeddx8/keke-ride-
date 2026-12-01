@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { Geolocation } from '@capacitor/geolocation';
 import apiClient from '../api/client';
@@ -601,7 +602,7 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
         </button>
       )}
 
-      {(open || standalone) && (
+      {(open || standalone) && createPortal(
         <div
           className="settings-backdrop settings-account-page fixed inset-0 z-[3000] flex justify-center bg-slate-900/40 backdrop-blur-sm"
           role="dialog"
@@ -611,7 +612,7 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
             if (event.target === event.currentTarget) closeAccount();
           }}
         >
-          <aside className="settings-drawer w-full max-w-lg min-h-screen bg-slate-50 flex flex-col shadow-2xl overflow-y-auto" role="document">
+          <aside className="settings-drawer w-full max-w-lg min-h-screen bg-slate-50 text-slate-900 flex flex-col shadow-2xl overflow-y-auto" role="document">
             {/* Top Navigation Header */}
             <div className="settings-drawer-header sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur-md px-5 py-3.5 shadow-sm">
               <div className="flex items-center gap-3">
@@ -2408,7 +2409,8 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
               )}
             </div>
           </aside>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

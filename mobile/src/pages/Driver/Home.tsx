@@ -8,7 +8,6 @@ import echo from '../../api/echo';
 import ReportTripIssue from '../../components/ReportTripIssue';
 import AccountAvatar from '../../components/AccountAvatar';
 import SettingsMenu from '../../components/SettingsMenu';
-import TripHistory from '../../components/TripHistory';
 import { LocationDisclosureModal } from '../../components/LocationDisclosureModal';
 import { DispatchOfferModal } from '../../components/DispatchOfferModal';
 import { useToast } from '../../context/ToastContext';
@@ -778,7 +777,6 @@ const DriverHome = () => {
             >
               {alertsEnabled ? 'Alerts on' : 'Enable alerts'}
             </button>
-            <TripHistory />
             <SettingsMenu role="rider" />
           </div>
         </div>

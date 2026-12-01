@@ -9,7 +9,6 @@ import ReportTripIssue from '../../components/ReportTripIssue';
 import AccountAvatar from '../../components/AccountAvatar';
 import SettingsMenu from '../../components/SettingsMenu';
 import TripSafety from '../../components/TripSafety';
-import TripHistory from '../../components/TripHistory';
 import { LocationDisclosureModal } from '../../components/LocationDisclosureModal';
 import { useToast } from '../../context/ToastContext';
 
@@ -681,7 +680,6 @@ const PassengerHome = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <TripHistory />
             <SettingsMenu role="passenger" />
           </div>
         </div>
