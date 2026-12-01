@@ -1,18 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 
 interface LocationDisclosureModalProps {
   onConsent: () => void;
 }
 
 export const LocationDisclosureModal: React.FC<LocationDisclosureModalProps> = ({ onConsent }) => {
-  const [visible, setVisible] = useState(false);
-
-  useEffect(() => {
-    const hasConsented = localStorage.getItem('keke_location_disclosure_accepted');
-    if (!hasConsented) {
-      setVisible(true);
-    }
-  }, []);
+  const [visible, setVisible] = useState(() => !localStorage.getItem('keke_location_disclosure_accepted'));
 
   const handleAccept = () => {
     localStorage.setItem('keke_location_disclosure_accepted', 'true');

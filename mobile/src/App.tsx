@@ -6,7 +6,6 @@ import Login from './pages/Auth/Login';
 import RiderPortal from './pages/Auth/RiderPortal';
 import AdminDashboard from './pages/Admin/Dashboard';
 import TripShare from './pages/TripShare';
-import SettingsMenu from './components/SettingsMenu';
 
 const AppContent = () => {
   const shareMatch = window.location.pathname.match(/^\/trip-share\/([^/]+)\/?$/);
@@ -18,6 +17,12 @@ const AppContent = () => {
     window.addEventListener('popstate', handleNavigation);
     return () => window.removeEventListener('popstate', handleNavigation);
   }, []);
+
+  useEffect(() => {
+    if (user && /^\/account\/(passenger|rider)\/?$/.test(pathname)) {
+      window.history.replaceState({}, '', '/');
+    }
+  }, [pathname, user]);
 
   if (shareMatch) return <TripShare token={decodeURIComponent(shareMatch[1])} />;
 
@@ -31,17 +36,6 @@ const AppContent = () => {
 
   if (!user) {
     return <Login />;
-  }
-
-  const accountMatch = pathname.match(/^\/account\/(passenger|rider)\/?$/);
-  if (accountMatch) {
-    const accountRole = accountMatch[1] === 'rider' ? 'rider' : 'passenger';
-    if (accountRole !== user.role) {
-      window.history.replaceState({}, '', '/');
-      window.dispatchEvent(new PopStateEvent('popstate'));
-      return null;
-    }
-    return <SettingsMenu role={accountRole} standalone />;
   }
 
   // Route based on role

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import axios from 'axios';
+import { Geolocation } from '@capacitor/geolocation';
 import apiClient from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import AccountAvatar from './AccountAvatar';
@@ -163,6 +164,13 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
   });
   const [savingVehicle, setSavingVehicle] = useState(false);
   const [incidents, setIncidents] = useState<Array<{ id: number; category: string; summary: string; status: string; created_at: string }>>([]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!settings.shift_started_at || settings.shift_break_started_at) return;
+    const interval = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(interval);
+  }, [settings.shift_started_at, settings.shift_break_started_at]);
 
   useEffect(() => {
     if (!open && !standalone) return;
@@ -403,28 +411,59 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
       setError('Enter a label or address for the place.');
       return;
     }
-    navigator.geolocation?.getCurrentPosition(
-      async ({ coords }) => {
-        try {
-          const { data } = await apiClient.post<{ saved_place: { id: number; name: string; label: string } }>('/passenger/saved-places', {
-            name: favoriteName.trim() || 'Custom',
-            label,
-            latitude: coords.latitude,
-            longitude: coords.longitude,
-          });
-          setFavoritePlaces((current) => [...current, data.saved_place]);
-          setFavoriteLabel('');
-          setMessage('Favorite place saved.');
-        } catch (requestError: unknown) {
-          const response = axios.isAxiosError<{ message?: string }>(requestError)
-            ? requestError.response?.data?.message
-            : undefined;
-          setError(response || 'Could not save favorite place.');
+    try {
+      const permission = await Geolocation.checkPermissions();
+      if (permission.location !== 'granted') {
+        const requested = await Geolocation.requestPermissions();
+        if (requested.location !== 'granted') {
+          setError('Location permission is required to add a saved place.');
+          return;
         }
-      },
-      () => setError('Location access is required to add a saved place.'),
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
+      }
+      let coords: { latitude: number; longitude: number };
+      try {
+        const position = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 30000,
+        });
+        coords = position.coords;
+      } catch {
+        const position = await Geolocation.getCurrentPosition({
+          enableHighAccuracy: false,
+          timeout: 15000,
+          maximumAge: 60000,
+        });
+        coords = position.coords;
+      }
+
+      const { data } = await apiClient.post<{ saved_place: { id: number; name: string; label: string } }>('/passenger/saved-places', {
+        name: favoriteName.trim() || 'Custom',
+        label,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      });
+      setFavoritePlaces((current) => [...current, data.saved_place]);
+      setFavoriteLabel('');
+      setMessage('Favorite place saved.');
+    } catch (requestError: unknown) {
+      const response = axios.isAxiosError<{ message?: string }>(requestError)
+        ? requestError.response?.data?.message
+        : undefined;
+      setError(response || 'Location access is required to add a saved place.');
+    }
+  };
+
+  const deleteFavoritePlace = async (placeId: number) => {
+    setError('');
+    setMessage('');
+    try {
+      await apiClient.delete(`/passenger/saved-places/${placeId}`);
+      setFavoritePlaces((current) => current.filter((place) => place.id !== placeId));
+      setMessage('Saved place removed.');
+    } catch {
+      setError('Could not remove saved place.');
+    }
   };
 
   const submitSupport = async (subjectOverride?: string) => {
@@ -469,7 +508,7 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
     if (settings.shift_started_at && !settings.shift_break_started_at) {
       const startMs = new Date(settings.shift_started_at).getTime();
       if (!Number.isNaN(startMs)) {
-        totalSec += Math.max(0, Math.floor((Date.now() - startMs) / 1000));
+        totalSec += Math.max(0, Math.floor((nowMs - startMs) / 1000));
       }
     }
     const hrs = Math.floor(totalSec / 3600);
@@ -550,10 +589,7 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
       {!standalone && (
         <button
           type="button"
-          onClick={() => {
-            window.history.pushState({ accountView: true }, '', `/account/${role}`);
-            window.dispatchEvent(new PopStateEvent('popstate'));
-          }}
+          onClick={() => setOpen(true)}
           className="settings-trigger flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-800 shadow-sm transition hover:bg-slate-50"
           aria-haspopup="dialog"
           aria-label="Open settings menu"
@@ -590,6 +626,8 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
                       }
                       setMessage('');
                       setError('');
+                      setSupportSubject('');
+                      setSupportMessage('');
                     }}
                     className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-700 transition hover:bg-slate-200 active:scale-95"
                     aria-label="Back to Menu"
@@ -1332,6 +1370,13 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
                                     <p className="text-[11px] text-slate-500">{place.label}</p>
                                   </div>
                                 </div>
+                                <button
+                                  type="button"
+                                  onClick={() => void deleteFavoritePlace(place.id)}
+                                  className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+                                >
+                                  Remove
+                                </button>
                               </div>
                             ))}
                           </div>
@@ -2178,6 +2223,8 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
                             onChange={(e) => setSettings((cur) => ({ ...cur, rider_request_radius_km: Number(e.target.value) }))}
                             onMouseUp={() => void saveSetting({ rider_request_radius_km: settings.rider_request_radius_km })}
                             onTouchEnd={() => void saveSetting({ rider_request_radius_km: settings.rider_request_radius_km })}
+                            onKeyUp={() => void saveSetting({ rider_request_radius_km: settings.rider_request_radius_km })}
+                            onBlur={() => void saveSetting({ rider_request_radius_km: settings.rider_request_radius_km })}
                             className="w-full accent-amber-500 cursor-pointer"
                           />
                           <div className="flex justify-between text-[11px] font-bold text-slate-400 mt-1">

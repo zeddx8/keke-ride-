@@ -58,6 +58,12 @@ class TripController extends Controller
                 'pickup_location' => $trip->pickup_location,
                 'destination_location' => $trip->destination_location,
                 'landmark_note' => $trip->landmark_note,
+                'service_type' => $trip->service_type ?? 'ride',
+                'package_category' => $trip->package_category,
+                'package_description' => $trip->package_description,
+                'recipient_name' => $trip->recipient_name,
+                'recipient_phone' => $trip->recipient_phone,
+                'delivery_instructions' => $trip->delivery_instructions,
                 'estimated_fare' => (float) $trip->estimated_fare,
                 'estimated_distance_km' => (float) $trip->estimated_distance_km,
                 'timeout_seconds' => max(1, (int) now()->diffInSeconds($trip->dispatch_expires_at)),
@@ -96,9 +102,12 @@ class TripController extends Controller
         }
 
         $validated = $this->validateCoordinates($request);
+        $serviceType = $request->validate([
+            'service_type' => 'sometimes|string|in:ride,delivery',
+        ])['service_type'] ?? 'ride';
 
         try {
-            return response()->json($this->calculateQuote($validated, $routing));
+            return response()->json($this->calculateQuote($validated, $routing, $serviceType));
         } catch (TripRoutingException $exception) {
             return response()->json(['message' => $exception->getMessage()], $exception->httpStatus);
         }
@@ -114,7 +123,7 @@ class TripController extends Controller
 
         $ownershipColumn = $user->role === 'passenger' ? 'passenger_id' : 'rider_id';
         $trip = Trip::query()
-            ->with(['rider:id,name,phone'])
+            ->with(['rider:id,name,phone,avatar_path'])
             ->where($ownershipColumn, $user->id)
             ->whereIn('status', ['searching', 'accepted', 'arrived', 'started'])
             ->select([
@@ -144,6 +153,10 @@ class TripController extends Controller
             ->selectRaw('ST_Y(destination_point) as destination_latitude, ST_X(destination_point) as destination_longitude')
             ->orderByDesc('created_at')
             ->first();
+
+        if ($trip && $user->role !== 'passenger') {
+            $trip->delivery_pin = null;
+        }
 
         return response()->json([
             'is_online' => $user->role === 'rider' && $user->status === 'active',
@@ -221,15 +234,20 @@ class TripController extends Controller
             WHERE id = ?
         ', [$trip->id]);
 
-        $riderLocation = $trip->rider_id
+        $isLiveTrip = in_array($trip->status, ['accepted', 'arrived', 'started'], true);
+        $riderLocation = ($trip->rider_id && $isLiveTrip)
             ? RiderLocation::query()->where('rider_id', $trip->rider_id)->first()
             : null;
         $hideExactPickup = (bool) optional($trip->passenger)->hide_exact_location;
         $pickupLatitude = (float) $coordinates->pickup_latitude;
         $pickupLongitude = (float) $coordinates->pickup_longitude;
+        $pickupLabel = $trip->pickup_location;
+        $pickupNote = $trip->landmark_note;
         if ($hideExactPickup) {
             $pickupLatitude = round($pickupLatitude, 2);
             $pickupLongitude = round($pickupLongitude, 2);
+            $pickupLabel = 'Private pickup area';
+            $pickupNote = null;
         }
 
         return response()->json([
@@ -237,8 +255,8 @@ class TripController extends Controller
                 'id' => $trip->id,
                 'status' => $trip->status,
                 'pickup' => [
-                    'label' => $trip->pickup_location,
-                    'note' => $trip->landmark_note,
+                    'label' => $pickupLabel,
+                    'note' => $pickupNote,
                     'latitude' => $pickupLatitude,
                     'longitude' => $pickupLongitude,
                 ],
@@ -316,6 +334,14 @@ class TripController extends Controller
             ->selectRaw('ST_Y(destination_point) as destination_lat, ST_X(destination_point) as destination_lng')
             ->orderByDesc('created_at')
             ->paginate(20);
+
+        if ($user->role !== 'passenger') {
+            $trips->getCollection()->transform(function (Trip $trip) {
+                $trip->delivery_pin = null;
+
+                return $trip;
+            });
+        }
 
         return response()->json($trips);
     }
@@ -408,17 +434,6 @@ class TripController extends Controller
             abort(403, 'Only passengers can request trips.');
         }
 
-        $existingActiveTrip = Trip::query()
-            ->where('passenger_id', $request->user()->id)
-            ->whereIn('status', ['searching', 'accepted', 'arrived', 'started'])
-            ->exists();
-
-        if ($existingActiveTrip) {
-            throw ValidationException::withMessages([
-                'trip' => ['You already have an active ride request in progress.'],
-            ]);
-        }
-
         $validated = $this->validateCoordinates($request);
         $request->validate([
             'pickup_location' => 'nullable|string|max:255',
@@ -427,60 +442,83 @@ class TripController extends Controller
             'payment_method' => 'sometimes|string|in:cash,wallet,mobile_money',
             'service_type' => 'sometimes|string|in:ride,delivery',
             'package_category' => 'nullable|string|max:50',
-            'package_description' => 'nullable|string|max:255',
-            'recipient_name' => 'nullable|string|max:100',
-            'recipient_phone' => 'nullable|string|max:30',
+            'package_description' => 'required_if:service_type,delivery|nullable|string|max:255',
+            'recipient_name' => 'required_if:service_type,delivery|nullable|string|max:100',
+            'recipient_phone' => 'required_if:service_type,delivery|nullable|string|max:30',
             'delivery_instructions' => 'nullable|string|max:255',
         ]);
 
+        $serviceType = $request->input('service_type', 'ride');
+
         try {
-            $quote = $this->calculateQuote($validated, $routing);
+            $quote = $this->calculateQuote($validated, $routing, $serviceType);
         } catch (TripRoutingException $exception) {
             return response()->json(['message' => $exception->getMessage()], $exception->httpStatus);
-        }
-
-        $serviceType = $request->input('service_type', 'ride');
-        // Apply slight delivery base fare difference if delivery
-        if ($serviceType === 'delivery') {
-            $quote['estimated_fare'] = round($quote['estimated_fare'] + 3.00, 2);
-        }
-
-        $paymentMethod = $request->input('payment_method', $request->user()->payment_method ?: 'cash');
-        if ($paymentMethod === 'wallet' && (float) $request->user()->wallet_balance < (float) $quote['estimated_fare']) {
-            throw ValidationException::withMessages([
-                'payment_method' => ['Insufficient wallet balance for this trip estimate.'],
-            ]);
         }
 
         $pickupLng = (float) $validated['pickup_lng'];
         $pickupLat = (float) $validated['pickup_lat'];
         $destLng = (float) $validated['destination_lng'];
         $destLat = (float) $validated['destination_lat'];
-
         $deliveryPin = $serviceType === 'delivery' ? (string) random_int(1000, 9999) : null;
 
-        $trip = Trip::create([
-            'passenger_id' => $request->user()->id,
-            'pickup_location' => $request->input('pickup_location', 'Current Location'),
-            'landmark_note' => $request->input('landmark_note'),
-            'destination_location' => $request->input('destination_location'),
-            'pickup_point' => DB::raw(sprintf("ST_GeomFromText('POINT(%F %F)', 4326)", $pickupLng, $pickupLat)),
-            'destination_point' => DB::raw(sprintf("ST_GeomFromText('POINT(%F %F)', 4326)", $destLng, $destLat)),
-            'status' => 'searching',
-            'service_type' => $serviceType,
-            'package_category' => $request->input('package_category'),
-            'package_description' => $request->input('package_description'),
-            'recipient_name' => $request->input('recipient_name'),
-            'recipient_phone' => $request->input('recipient_phone'),
-            'delivery_instructions' => $request->input('delivery_instructions'),
-            'delivery_pin' => $deliveryPin,
-            'estimated_fare' => $quote['estimated_fare'],
-            'estimated_distance_km' => $quote['estimated_distance_km'],
-            'route_geometry' => $quote['route_geometry'],
-            'payment_method' => $paymentMethod,
-        ]);
+        $trip = DB::transaction(function () use ($request, $quote, $serviceType, $deliveryPin, $pickupLng, $pickupLat, $destLng, $destLat) {
+            $passenger = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+
+            $existingActiveTrip = Trip::query()
+                ->where('passenger_id', $passenger->id)
+                ->whereIn('status', ['searching', 'accepted', 'arrived', 'started'])
+                ->exists();
+
+            if ($existingActiveTrip) {
+                throw ValidationException::withMessages([
+                    'trip' => ['You already have an active ride request in progress.'],
+                ]);
+            }
+
+            $paymentMethod = $request->input('payment_method', $passenger->payment_method ?: 'cash');
+            if ($paymentMethod === 'wallet' && (float) $passenger->wallet_balance < (float) $quote['estimated_fare']) {
+                throw ValidationException::withMessages([
+                    'payment_method' => ['Insufficient wallet balance for this trip estimate.'],
+                ]);
+            }
+
+            return Trip::create([
+                'passenger_id' => $passenger->id,
+                'pickup_location' => $request->input('pickup_location') ?: 'Current Location',
+                'landmark_note' => $request->input('landmark_note'),
+                'destination_location' => $request->input('destination_location'),
+                'pickup_point' => DB::raw(sprintf("ST_GeomFromText('POINT(%F %F)', 4326)", $pickupLng, $pickupLat)),
+                'destination_point' => DB::raw(sprintf("ST_GeomFromText('POINT(%F %F)', 4326)", $destLng, $destLat)),
+                'status' => 'searching',
+                'service_type' => $serviceType,
+                'package_category' => $request->input('package_category'),
+                'package_description' => $request->input('package_description'),
+                'recipient_name' => $request->input('recipient_name'),
+                'recipient_phone' => $request->input('recipient_phone'),
+                'delivery_instructions' => $request->input('delivery_instructions'),
+                'delivery_pin' => $deliveryPin,
+                'estimated_fare' => $quote['estimated_fare'],
+                'estimated_distance_km' => $quote['estimated_distance_km'],
+                'route_geometry' => $quote['route_geometry'],
+                'payment_method' => $paymentMethod,
+            ]);
+        });
 
         $freshLocationCutoff = now()->subMinutes((int) config('ride.rider_location_freshness_minutes'));
+        $busyRiderIds = Trip::query()
+            ->whereIn('status', ['accepted', 'arrived', 'started'])
+            ->whereNotNull('rider_id')
+            ->pluck('rider_id')
+            ->all();
+        $dispatchedRiderIds = Trip::query()
+            ->where('status', 'searching')
+            ->whereNotNull('dispatch_rider_id')
+            ->where('dispatch_expires_at', '>', now())
+            ->pluck('dispatch_rider_id')
+            ->all();
+        $excludedRiderIds = array_values(array_unique(array_merge($busyRiderIds, $dispatchedRiderIds)));
+
         $riders = User::query()
             ->with(['riderLocation' => function ($query) {
                 $query->where('is_online', true);
@@ -490,7 +528,9 @@ class TripController extends Controller
             })
             ->where('role', 'rider')
             ->where('status', 'active')
-            ->get(['id']);
+            ->where('is_suspended', false)
+            ->when(! empty($excludedRiderIds), fn ($query) => $query->whereNotIn('id', $excludedRiderIds))
+            ->get(['id', 'rider_request_radius_km']);
         $eligibleRiders = [];
         $fallbackRiders = [];
 
@@ -583,6 +623,14 @@ class TripController extends Controller
         }
 
         $trip = DB::transaction(function () use ($request, $trip) {
+            $rider = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+
+            if ($rider->status !== 'active' || $rider->is_suspended) {
+                throw ValidationException::withMessages([
+                    'trip' => ['Go online with an active account before accepting trips.'],
+                ]);
+            }
+
             $trip = Trip::query()->whereKey($trip->id)->lockForUpdate()->firstOrFail();
 
             if ($trip->status !== 'searching') {
@@ -592,7 +640,7 @@ class TripController extends Controller
             }
 
             $riderActiveTrip = Trip::query()
-                ->where('rider_id', $request->user()->id)
+                ->where('rider_id', $rider->id)
                 ->whereIn('status', ['accepted', 'arrived', 'started'])
                 ->exists();
 
@@ -602,7 +650,7 @@ class TripController extends Controller
                 ]);
             }
 
-            if ($trip->dispatch_rider_id !== null && (int) $trip->dispatch_rider_id !== (int) $request->user()->id) {
+            if ($trip->dispatch_rider_id !== null && (int) $trip->dispatch_rider_id !== (int) $rider->id) {
                 throw ValidationException::withMessages([
                     'trip' => ['This ride is assigned to another rider.'],
                 ]);
@@ -616,7 +664,7 @@ class TripController extends Controller
 
             $trip->update([
                 'status' => 'accepted',
-                'rider_id' => $request->user()->id,
+                'rider_id' => $rider->id,
                 'dispatch_rider_id' => null,
                 'dispatch_expires_at' => null,
             ]);
@@ -633,7 +681,7 @@ class TripController extends Controller
             FROM trips WHERE id = ?
         ', [$trip->id]);
 
-        $trip->load('rider:id,name,phone');
+        $trip->load('rider:id,name,phone,avatar_path');
 
         // Ping the passenger's mobile app over WebSockets to let them know the driver is on the way
         try {
@@ -652,7 +700,10 @@ class TripController extends Controller
             'recipient_name' => $trip->recipient_name,
             'recipient_phone' => $trip->recipient_phone,
             'delivery_instructions' => $trip->delivery_instructions,
-            'delivery_pin' => $trip->delivery_pin,
+            'payment_method' => $trip->payment_method,
+            'payment_status' => $trip->payment_status,
+            'estimated_fare' => (float) $trip->estimated_fare,
+            'estimated_distance_km' => (float) $trip->estimated_distance_km,
             'pickup_latitude' => $coords->pickup_lat,
             'pickup_longitude' => $coords->pickup_lng,
             'destination_latitude' => $coords->destination_lat,
@@ -660,6 +711,29 @@ class TripController extends Controller
             'destination_location' => $trip->destination_location,
             'landmark_note' => $trip->landmark_note,
         ]);
+    }
+
+    public function decline(Request $request, Trip $trip)
+    {
+        if ($request->user()->role !== 'rider') {
+            abort(403, 'Only riders can decline trip requests.');
+        }
+
+        DB::transaction(function () use ($request, $trip) {
+            $lockedTrip = Trip::query()->whereKey($trip->id)->lockForUpdate()->firstOrFail();
+
+            if (
+                $lockedTrip->status === 'searching'
+                && (int) $lockedTrip->dispatch_rider_id === (int) $request->user()->id
+            ) {
+                $lockedTrip->update([
+                    'dispatch_rider_id' => null,
+                    'dispatch_expires_at' => null,
+                ]);
+            }
+        });
+
+        return response()->json(['declined' => true]);
     }
 
     public function collectCashPayment(Request $request, Trip $trip)
@@ -713,6 +787,7 @@ class TripController extends Controller
 
         $validated = $request->validate([
             'status' => 'required|in:arrived,started,completed',
+            'delivery_pin' => 'nullable|string|size:4',
         ]);
 
         $trip = DB::transaction(function () use ($request, $trip, $validated) {
@@ -734,92 +809,148 @@ class TripController extends Controller
                 ]);
             }
 
-            $trip->update([
-                'status' => $validated['status'],
-                ...($validated['status'] === 'completed' ? ['completed_at' => now()] : []),
-            ]);
-
-            if ($validated['status'] === 'completed' && $trip->payment_method === 'wallet') {
-                $passenger = User::query()->whereKey($trip->passenger_id)->lockForUpdate()->first();
-                $rider = User::query()->whereKey($trip->rider_id)->lockForUpdate()->first();
-
-                if ($passenger && $rider) {
-                    $fare = (float) $trip->estimated_fare;
-                    $commissionRate = (float) config('ride.commission_rate', 0.15);
-                    $platformCommission = round($fare * $commissionRate, 2);
-                    $riderEarning = round($fare - $platformCommission, 2);
-
-                    $passenger->wallet_balance = (float) $passenger->wallet_balance - $fare;
-                    $passenger->save();
-
-                    $rider->wallet_balance = (float) $rider->wallet_balance + $riderEarning;
-                    $rider->save();
-
-                    DB::table('wallet_transactions')->insert([
-                        [
-                            'user_id' => $passenger->id,
-                            'type' => 'trip_payment',
-                            'amount' => $fare,
-                            'description' => 'Payment for Trip #'.$trip->id,
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ],
-                        [
-                            'user_id' => $rider->id,
-                            'type' => 'trip_earning',
-                            'amount' => $riderEarning,
-                            'description' => 'Net earning for Trip #'.$trip->id.' (15% commission deducted)',
-                            'created_at' => now(),
-                            'updated_at' => now(),
-                        ],
-                    ]);
-
-                    $trip->update([
-                        'payment_status' => 'collected',
-                        'payment_collected_at' => now(),
+            if ($trip->service_type === 'delivery' && $validated['status'] === 'completed' && $trip->delivery_pin) {
+                $submittedPin = (string) ($validated['delivery_pin'] ?? '');
+                if ($submittedPin === '' || ! hash_equals((string) $trip->delivery_pin, $submittedPin)) {
+                    throw ValidationException::withMessages([
+                        'delivery_pin' => ['Invalid delivery PIN. Ask the recipient or sender for the 4-digit PIN.'],
                     ]);
                 }
             }
 
-            return $trip;
+            $trip->update([
+                'status' => $validated['status'],
+                ...($validated['status'] === 'completed' ? [
+                    'completed_at' => now(),
+                    'share_token' => null,
+                    'share_expires_at' => null,
+                ] : []),
+            ]);
+
+            if ($validated['status'] === 'completed' && $trip->payment_method === 'wallet') {
+                $lockedUsers = User::query()
+                    ->whereIn('id', [$trip->passenger_id, $trip->rider_id])
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+                $passenger = $lockedUsers->get($trip->passenger_id);
+                $rider = $lockedUsers->get($trip->rider_id);
+
+                if ($passenger && $rider) {
+                    $fare = (float) $trip->estimated_fare;
+                    if ((float) $passenger->wallet_balance < $fare) {
+                        $trip->update(['payment_status' => 'failed']);
+                    } else {
+                        $commissionRate = (float) config('ride.commission_rate', 0.15);
+                        $platformCommission = round($fare * $commissionRate, 2);
+                        $riderEarning = round($fare - $platformCommission, 2);
+
+                        $passenger->wallet_balance = round((float) $passenger->wallet_balance - $fare, 2);
+                        $passenger->save();
+
+                        $rider->wallet_balance = round((float) $rider->wallet_balance + $riderEarning, 2);
+                        $rider->save();
+
+                        DB::table('wallet_transactions')->insert([
+                            [
+                                'user_id' => $passenger->id,
+                                'type' => 'trip_payment',
+                                'amount' => $fare,
+                                'description' => 'Payment for Trip #'.$trip->id,
+                                'created_at' => now(),
+                                'updated_at' => now(),
+                            ],
+                            [
+                                'user_id' => $rider->id,
+                                'type' => 'trip_earning',
+                                'amount' => $riderEarning,
+                                'description' => 'Net earning for Trip #'.$trip->id.' (15% commission deducted)',
+                                'created_at' => now(),
+                                'updated_at' => now(),
+                            ],
+                        ]);
+
+                        $trip->update([
+                            'payment_status' => 'collected',
+                            'payment_collected_at' => now(),
+                        ]);
+                    }
+                }
+            }
+
+            return $trip->fresh();
         });
 
-        $trip->load('rider:id,name,phone');
+        $trip->load('rider:id,name,phone,avatar_path');
 
-        event(new TripStatusUpdated($trip));
+        try {
+            event(new TripStatusUpdated($trip));
+        } catch (BroadcastException $exception) {
+            report($exception);
+        }
 
         return response()->json([
             'id' => $trip->id,
             'status' => $trip->status,
             'rider_id' => $trip->rider_id,
+            'payment_method' => $trip->payment_method,
+            'payment_status' => $trip->payment_status,
+            'estimated_fare' => (float) $trip->estimated_fare,
         ]);
     }
 
     public function cancel(Request $request, Trip $trip)
     {
-        if ($request->user()->role !== 'passenger') {
-            abort(403, 'Only passengers can cancel ride requests.');
+        $user = $request->user();
+        if (! in_array($user->role, ['passenger', 'rider'], true)) {
+            abort(403, 'Only passengers and riders can cancel trips.');
         }
 
-        $trip = DB::transaction(function () use ($request, $trip) {
+        $trip = DB::transaction(function () use ($user, $trip) {
             $trip = Trip::query()->whereKey($trip->id)->lockForUpdate()->firstOrFail();
 
-            if ((int) $trip->passenger_id !== (int) $request->user()->id) {
-                abort(403, 'You are not authorized to cancel this ride request.');
+            if ($user->role === 'passenger') {
+                if ((int) $trip->passenger_id !== (int) $user->id) {
+                    abort(403, 'You are not authorized to cancel this ride request.');
+                }
+
+                if ($trip->status !== 'searching') {
+                    throw ValidationException::withMessages([
+                        'trip' => ['Only ride requests that are still searching can be cancelled.'],
+                    ]);
+                }
+            } else {
+                if ((int) $trip->rider_id !== (int) $user->id) {
+                    abort(403, 'You are not assigned to this trip.');
+                }
+
+                if (! in_array($trip->status, ['accepted', 'arrived'], true)) {
+                    throw ValidationException::withMessages([
+                        'trip' => ['Only accepted or arrived trips can be cancelled by the driver.'],
+                    ]);
+                }
             }
 
-            if ($trip->status !== 'searching') {
-                throw ValidationException::withMessages([
-                    'trip' => ['Only ride requests that are still searching can be cancelled.'],
-                ]);
-            }
+            $trip->update([
+                'status' => 'cancelled',
+                'dispatch_rider_id' => null,
+                'dispatch_expires_at' => null,
+                'share_token' => null,
+                'share_expires_at' => null,
+            ]);
 
-            $trip->update(['status' => 'cancelled']);
-
-            return $trip;
+            return $trip->fresh();
         });
 
-        event(new TripStatusUpdated($trip, 'Ride request cancelled.'));
+        try {
+            event(new TripStatusUpdated(
+                $trip,
+                $user->role === 'rider' ? 'Driver cancelled the trip.' : 'Ride request cancelled.',
+            ));
+        } catch (BroadcastException $exception) {
+            report($exception);
+        }
 
         return response()->json([
             'id' => $trip->id,
@@ -852,7 +983,7 @@ class TripController extends Controller
         return $validator->validate();
     }
 
-    private function calculateQuote(array $coordinates, TripRoutingService $routing): array
+    private function calculateQuote(array $coordinates, TripRoutingService $routing, string $serviceType = 'ride'): array
     {
         $route = $routing->route(
             (float) $coordinates['pickup_lat'],
@@ -861,8 +992,9 @@ class TripController extends Controller
             (float) $coordinates['destination_lng'],
         );
         $estimatedDistanceKm = $route['distance_km'];
+        $surcharge = $serviceType === 'delivery' ? (float) config('ride.delivery_surcharge', 3.00) : 0.0;
         $estimatedFare = round(
-            (float) config('ride.base_fare') + $estimatedDistanceKm * (float) config('ride.fare_per_km'),
+            (float) config('ride.base_fare') + $estimatedDistanceKm * (float) config('ride.fare_per_km') + $surcharge,
             2,
         );
 

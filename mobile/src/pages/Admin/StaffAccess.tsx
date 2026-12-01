@@ -164,7 +164,10 @@ const StaffAccess = ({ currentUserId }: { currentUserId: number }) => {
             maxLength={15}
             pattern="[0-9]{10,15}"
             value={newPhone}
-            onChange={(event) => setNewPhone(event.target.value.replace(/\D/g, ''))}
+            onChange={(event) => {
+              const digits = event.target.value.replace(/\D/g, '');
+              setNewPhone(digits.length === 12 && digits.startsWith('233') ? `0${digits.slice(3)}` : digits);
+            }}
             placeholder="0241234567"
             className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2"
           />

@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import axios from 'axios';
 import apiClient from '../api/client';
+import echo from '../api/echo';
 import { registerRiderPushToken, removeRiderPushToken } from '../services/firebaseMessaging';
 
 export interface AuthUser {
@@ -39,6 +41,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('auth_token')));
 
   useEffect(() => {
+    const handleAuthExpired = () => {
+      echo.disconnect();
+      setUser(null);
+    };
+    window.addEventListener('keke:auth-expired', handleAuthExpired);
+    return () => {
+      window.removeEventListener('keke:auth-expired', handleAuthExpired);
+    };
+  }, []);
+
+  useEffect(() => {
     let isMounted = true;
     const token = localStorage.getItem('auth_token');
 
@@ -57,8 +70,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       })
       .catch((error: unknown) => {
         console.error('Failed to restore authenticated session', error);
-        localStorage.removeItem('auth_token');
-        if (isMounted) setUser(null);
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+        if (status === 401 || status === 403) {
+          localStorage.removeItem('auth_token');
+          if (isMounted) setUser(null);
+        }
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -132,11 +148,16 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const logout = async () => {
     try {
+      await removeRiderPushToken();
+    } catch {
+      // Ignore push cleanup failures
+    }
+    try {
       await apiClient.post('/auth/logout');
     } catch {
       // Ignore network errors or expired sessions on logout
     } finally {
-      await removeRiderPushToken();
+      echo.disconnect();
       localStorage.removeItem('auth_token');
       setUser(null);
     }

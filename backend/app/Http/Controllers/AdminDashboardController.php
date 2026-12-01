@@ -177,7 +177,8 @@ class AdminDashboardController extends Controller
             ->latest();
 
         if (isset($validated['q']) && $validated['q'] !== '') {
-            $query->where('phone', 'like', '%'.$validated['q'].'%');
+            $escaped = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $validated['q']);
+            $query->where('phone', 'like', '%'.$escaped.'%');
         }
 
         if (isset($validated['role'])) {
@@ -190,6 +191,14 @@ class AdminDashboardController extends Controller
     public function createUser(Request $request)
     {
         $this->authorizeAdmin($request, 'accounts.manage');
+
+        if ($request->has('phone')) {
+            $cleaned = preg_replace('/[^\d]/', '', trim((string) $request->input('phone')));
+            if (strlen($cleaned) === 12 && str_starts_with($cleaned, '233')) {
+                $cleaned = '0'.substr($cleaned, 3);
+            }
+            $request->merge(['phone' => $cleaned]);
+        }
 
         $validated = $request->validate([
             'phone' => ['required', 'string', 'regex:/^[0-9]{10,15}$/', Rule::unique('users', 'phone')],
@@ -228,7 +237,7 @@ class AdminDashboardController extends Controller
 
         $validated = $request->validate([
             'suspended' => ['required', 'boolean'],
-            'reason' => ['required_if:suspended,true', 'nullable', 'string', 'min:5', 'max:500'],
+            'reason' => [Rule::requiredIf(fn () => $request->boolean('suspended')), 'nullable', 'string', 'min:5', 'max:500'],
         ]);
         abort_if(! in_array($account->role, ['passenger', 'rider'], true), 404, 'Passenger or rider account not found.');
 
@@ -303,6 +312,7 @@ class AdminDashboardController extends Controller
                 ->where('verification_status', 'pending')
                 ->count(),
             'open_incidents' => TripIncident::query()->where('status', 'open')->count(),
+            'active_trips' => Trip::query()->whereIn('status', ['accepted', 'arrived', 'started'])->count(),
             'trips_today' => Trip::query()->where('created_at', '>=', $today)->count(),
             'completed_trips' => Trip::query()->where('status', 'completed')->count(),
         ];

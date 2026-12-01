@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import axios from 'axios';
 import { useAuth } from '../../context/AuthContext';
 import apiClient from '../../api/client';
 import DriverHome from '../Driver/Home';
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 interface RiderProfile {
   id: number;
@@ -34,29 +36,42 @@ const RiderPortal = () => {
   const [licenseImage, setLicenseImage] = useState<File | null>(null);
   const [ghanaCardImage, setGhanaCardImage] = useState<File | null>(null);
 
-  useEffect(() => {
-    let isMounted = true;
-    apiClient.get<{ profile: RiderProfile }>('/rider/profile')
-      .then(({ data }) => {
-        if (isMounted) setProfile(data.profile);
-      })
-      .catch((requestError: unknown) => {
-        if (axios.isAxiosError(requestError) && requestError.response?.status === 404) return;
-        if (isMounted) setError(getErrorMessage(requestError, 'Could not load your rider profile.'));
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
+  const loadProfile = useCallback(async () => {
+    try {
+      const { data } = await apiClient.get<{ profile: RiderProfile }>('/rider/profile');
+      setProfile(data.profile);
+      setName((prev) => prev || data.profile.name || '');
+      setPlateNumber((prev) => prev || data.profile.plate_number || '');
+      setError('');
+    } catch (requestError: unknown) {
+      if (axios.isAxiosError(requestError) && requestError.response?.status === 404) return;
+      setError(getErrorMessage(requestError, 'Could not load your rider profile.'));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadProfile(), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadProfile]);
+
+  useEffect(() => {
+    if (profile?.verification_status !== 'pending') return;
+    const interval = window.setInterval(() => {
+      void loadProfile();
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [loadProfile, profile?.verification_status]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!licenseImage || !ghanaCardImage) {
       setError('Choose both your driver’s licence and Ghana Card images.');
+      return;
+    }
+    if (licenseImage.size > MAX_IMAGE_BYTES || ghanaCardImage.size > MAX_IMAGE_BYTES) {
+      setError('Each document image must be 5 MB or smaller.');
       return;
     }
 
@@ -118,6 +133,13 @@ const RiderPortal = () => {
             <p className="font-bold">Thanks, {profile.name}. We’re reviewing your documents.</p>
             <p className="mt-2">You’ll be able to go online after an administrator approves your profile.</p>
             <p className="mt-2">Vehicle plate: <strong>{profile.plate_number}</strong></p>
+            <button
+              type="button"
+              onClick={() => void loadProfile()}
+              className="mt-4 rounded-xl bg-amber-200/80 px-4 py-2 text-xs font-bold text-amber-950 hover:bg-amber-300"
+            >
+              Check approval status
+            </button>
           </div>
         ) : (
           <>

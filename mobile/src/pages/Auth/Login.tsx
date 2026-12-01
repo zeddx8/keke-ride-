@@ -79,10 +79,16 @@ const Login = () => {
         setMessage('If an account exists for this number, a reset code has been sent.');
       }
     } catch (requestError: unknown) {
-      setError(getErrorMessage(
+      const errorMsg = getErrorMessage(
         requestError,
         mode === 'login' ? 'Could not sign in. Please try again.' : 'Could not complete this request. Please try again.',
-      ));
+      );
+      setError(errorMsg);
+      if (mode === 'login' && errorMsg.toLowerCase().includes('verify your phone number')) {
+        setPhone(formatPhone(phone));
+        setStep('verify_registration');
+        setMessage('Your phone number still needs verification. Enter your code or tap Resend code.');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -415,7 +421,7 @@ const Login = () => {
             <button
               type="button"
               onClick={() => updateMode('login')}
-              className="mt-4 w-full text-sm text-gray-500 hover:text-gray-800"
+              className="mt-4 w-full text-sm font-semibold text-amber-800 hover:underline"
             >
               Back to sign in
             </button>

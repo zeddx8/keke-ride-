@@ -150,6 +150,9 @@ class TripRoutingService
             $shift = 0;
             $result = 0;
             do {
+                if ($index >= $len) {
+                    break;
+                }
                 $b = ord($encoded[$index++]) - 63;
                 $result |= ($b & 0x1F) << $shift;
                 $shift += 5;

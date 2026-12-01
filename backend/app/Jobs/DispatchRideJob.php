@@ -38,7 +38,36 @@ class DispatchRideJob implements ShouldQueue
                 return null;
             }
 
-            $nextRiderId = array_shift($this->riderIds);
+            $nextRiderId = null;
+            while (! empty($this->riderIds)) {
+                $candidateId = array_shift($this->riderIds);
+                if (! $candidateId) {
+                    continue;
+                }
+
+                $candidate = User::query()
+                    ->whereKey($candidateId)
+                    ->where('role', 'rider')
+                    ->where('status', 'active')
+                    ->where('is_suspended', false)
+                    ->first();
+
+                if (! $candidate) {
+                    continue;
+                }
+
+                $isBusy = Trip::query()
+                    ->where('rider_id', $candidate->id)
+                    ->whereIn('status', ['accepted', 'arrived', 'started'])
+                    ->exists();
+
+                if ($isBusy) {
+                    continue;
+                }
+
+                $nextRiderId = $candidate->id;
+                break;
+            }
 
             if (! $nextRiderId) {
                 $trip->update([
@@ -63,10 +92,15 @@ class DispatchRideJob implements ShouldQueue
         }
 
         if (! empty($dispatchInfo['cancelled'])) {
-            event(new TripStatusUpdated(
-                $dispatchInfo['trip'],
-                'No riders accepted your request. Please try again.',
-            ));
+            try {
+                event(new TripStatusUpdated(
+                    $dispatchInfo['trip'],
+                    'No riders accepted your request. Please try again.',
+                ));
+            } catch (BroadcastException $exception) {
+                report($exception);
+            }
+
             return;
         }
 

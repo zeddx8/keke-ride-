@@ -41,6 +41,14 @@ class AdminStaffController extends Controller
     {
         $this->authorizeStaffManagement($request);
 
+        if ($request->has('phone')) {
+            $cleaned = preg_replace('/[^\d]/', '', trim((string) $request->input('phone')));
+            if (strlen($cleaned) === 12 && str_starts_with($cleaned, '233')) {
+                $cleaned = '0'.substr($cleaned, 3);
+            }
+            $request->merge(['phone' => $cleaned]);
+        }
+
         $validated = $request->validate([
             'phone' => ['required', 'string', 'regex:/^[0-9]{10,15}$/', Rule::unique('users', 'phone')],
             'admin_role' => ['sometimes', 'string', Rule::in(User::ADMIN_ROLES)],

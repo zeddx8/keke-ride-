@@ -638,7 +638,7 @@ const AdminDashboard = () => {
   const selectedSection = adminSections.find((section) => section.id === activeSection) ?? adminSections[0];
 
   const getSectionBadge = (sectionId: AdminSection) => {
-    if (sectionId === 'live-trips') return activeTrips.length;
+    if (sectionId === 'live-trips') return activeTrips.length || (dashboard?.stats as { active_trips?: number } | undefined)?.active_trips || 0;
     if (sectionId === 'incidents') return dashboard?.stats.open_incidents;
     if (sectionId === 'rider-review') return dashboard?.stats.pending_rider_profiles;
     return undefined;
@@ -685,7 +685,7 @@ const AdminDashboard = () => {
           </div>
 
           <div className="flex items-center gap-2">
-            {activeSection !== 'incidents' && activeSection !== 'audit-log' && (
+            {activeSection !== 'incidents' && activeSection !== 'audit-log' && activeSection !== 'reports' && activeSection !== 'staff-access' && (
               <button
                 type="button"
                 onClick={() => {
@@ -849,7 +849,9 @@ const AdminDashboard = () => {
                 <article className="flex flex-col justify-between rounded-xl border border-slate-200 bg-blue-50/50 p-4">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-blue-800">Live Active Trips</span>
-                    <p className="mt-1 text-3xl font-black text-blue-950">{activeTrips.length}</p>
+                    <p className="mt-1 text-3xl font-black text-blue-950">
+                      {activeTrips.length || (dashboard?.stats as { active_trips?: number } | undefined)?.active_trips || 0}
+                    </p>
                     <p className="mt-1 text-xs text-blue-700">Rides currently in searching, transit, or arriving.</p>
                   </div>
                   <button
@@ -1235,7 +1237,10 @@ const AdminDashboard = () => {
                   minLength={10}
                   maxLength={15}
                   value={newAccountPhone}
-                  onChange={(event) => setNewAccountPhone(event.target.value.replace(/\D/g, ''))}
+                  onChange={(event) => {
+                    const digits = event.target.value.replace(/\D/g, '');
+                    setNewAccountPhone(digits.length === 12 && digits.startsWith('233') ? `0${digits.slice(3)}` : digits);
+                  }}
                   placeholder="e.g. 0241234567"
                   className="mt-1 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono"
                 />

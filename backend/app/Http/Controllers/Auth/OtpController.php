@@ -113,6 +113,9 @@ class OtpController extends Controller
             'phone' => 'required|string|regex:/^[0-9]{10,15}$/',
         ]);
 
+        $this->ensureSmsDeliveryConfigured();
+        $this->enforceOtpRequestLimit($validated['phone']);
+
         $user = User::query()
             ->where('phone', $validated['phone'])
             ->whereNull('phone_verified_at')
@@ -120,8 +123,6 @@ class OtpController extends Controller
             ->first();
 
         if ($user) {
-            $this->ensureSmsDeliveryConfigured();
-            $this->enforceOtpRequestLimit($user->phone);
             $this->issueOtp($user, 'registration');
         }
 
@@ -138,14 +139,15 @@ class OtpController extends Controller
             'phone' => 'required|string|regex:/^[0-9]{10,15}$/',
         ]);
 
-        $this->ensureSmsDeliveryConfigured();
+        $this->ensureSmsDeliveryConfigured(allowTestCode: false);
+        $this->enforceOtpRequestLimit($validated['phone']);
+
         $user = User::query()
             ->where('phone', $validated['phone'])
             ->whereIn('role', ['passenger', 'rider', 'admin'])
             ->first();
 
         if ($user) {
-            $this->enforceOtpRequestLimit($user->phone);
             $this->issueOtp($user, 'password_reset');
         }
 
@@ -185,7 +187,8 @@ class OtpController extends Controller
     {
         $user = User::query()->where('phone', $phone)->first();
         $testCode = config('services.otp_test_code');
-        $isValidTestCode = filled($testCode) && hash_equals((string) $testCode, $otp);
+        $allowTestCode = $this->canUseTestCode($purpose, $user?->role);
+        $isValidTestCode = $allowTestCode && filled($testCode) && hash_equals((string) $testCode, $otp);
 
         if (
             ! $user
@@ -208,7 +211,10 @@ class OtpController extends Controller
     private function issueOtp(User $user, string $purpose): void
     {
         $testCode = config('services.otp_test_code');
-        $otp = filled($testCode) ? (string) $testCode : (string) random_int(100000, 999999);
+        $allowTestCode = $this->canUseTestCode($purpose, $user->role);
+        $otp = ($allowTestCode && filled($testCode))
+            ? (string) $testCode
+            : (string) random_int(100000, 999999);
 
         if (app()->environment('production')) {
             if ((new HubtelSmsService())->isConfigured()) {
@@ -219,16 +225,18 @@ class OtpController extends Controller
                     );
                 } catch (\RuntimeException $exception) {
                     report($exception);
-                    if (! filled($testCode)) {
+                    if (! ($allowTestCode && filled($testCode))) {
                         abort(503, 'Phone verification delivery is temporarily unavailable. Please try again.');
                     }
                 }
-            } elseif (! filled($testCode)) {
+            } elseif (! ($allowTestCode && filled($testCode))) {
                 abort(503, 'Phone verification delivery is not configured. Please contact support.');
             }
         } else {
             Log::info("Keke Ride {$purpose} OTP for {$user->phone}: {$otp}");
         }
+
+        RateLimiter::clear($this->otpVerificationKey($user->phone));
 
         $user->forceFill([
             'otp_code' => Hash::make($otp),
@@ -258,10 +266,20 @@ class OtpController extends Controller
         return 'auth-otp-verify:'.hash('sha256', $phone);
     }
 
-    private function ensureSmsDeliveryConfigured(): void
+    private function canUseTestCode(string $purpose, ?string $role = null): bool
+    {
+        if (! app()->environment('production')) {
+            return true;
+        }
+
+        return $purpose === 'registration' && in_array($role, ['passenger', 'rider', null], true);
+    }
+
+    private function ensureSmsDeliveryConfigured(bool $allowTestCode = true): void
     {
         if (app()->environment('production')) {
-            if (! (new HubtelSmsService())->isConfigured() && ! filled(config('services.otp_test_code'))) {
+            $hasTestCode = $allowTestCode && filled(config('services.otp_test_code'));
+            if (! (new HubtelSmsService())->isConfigured() && ! $hasTestCode) {
                 abort(503, 'Phone verification delivery is not configured. Please contact support.');
             }
         }
@@ -271,6 +289,9 @@ class OtpController extends Controller
     {
         if ($request->has('phone')) {
             $cleaned = preg_replace('/[^\d]/', '', trim((string) $request->input('phone')));
+            if (strlen($cleaned) === 12 && str_starts_with($cleaned, '233')) {
+                $cleaned = '0'.substr($cleaned, 3);
+            }
             $request->merge(['phone' => $cleaned]);
         }
     }

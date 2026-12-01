@@ -9,9 +9,11 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Intervention\Image\Drivers\Gd\Driver;
 use Intervention\Image\ImageManager;
 use RuntimeException;
+use Throwable;
 
 class RiderProfileController extends Controller
 {
@@ -30,19 +32,32 @@ class RiderProfileController extends Controller
 
         // Process License Image: read, convert to JPEG (strips EXIF automatically), and save to local (private) disk
         $licenseFile = $request->file('license_image');
-        $licenseImg = $manager->read($licenseFile->getRealPath())->scaleDown(width: 1600);
+        try {
+            $licenseEncoded = $manager->read($licenseFile->getRealPath())->scaleDown(width: 1600)->toJpeg(80)->toString();
+        } catch (Throwable) {
+            throw ValidationException::withMessages([
+                'license_image' => ['Invalid or unsupported driver licence image. Please upload a valid JPEG, PNG, or WebP image.'],
+            ]);
+        }
         $licenseName = Str::random(40).'.jpg';
         $licensePath = 'profiles/'.$licenseName;
-        if (! Storage::disk('local')->put($licensePath, $licenseImg->toJpeg(80)->toString())) {
+        if (! Storage::disk('local')->put($licensePath, $licenseEncoded)) {
             throw new RuntimeException('Failed to store the rider licence image.');
         }
 
         // Process Ghana Card Image
         $cardFile = $request->file('ghana_card_image');
-        $cardImg = $manager->read($cardFile->getRealPath())->scaleDown(width: 1600);
+        try {
+            $cardEncoded = $manager->read($cardFile->getRealPath())->scaleDown(width: 1600)->toJpeg(80)->toString();
+        } catch (Throwable) {
+            Storage::disk('local')->delete($licensePath);
+            throw ValidationException::withMessages([
+                'ghana_card_image' => ['Invalid or unsupported Ghana Card image. Please upload a valid JPEG, PNG, or WebP image.'],
+            ]);
+        }
         $cardName = Str::random(40).'.jpg';
         $cardPath = 'profiles/'.$cardName;
-        if (! Storage::disk('local')->put($cardPath, $cardImg->toJpeg(80)->toString())) {
+        if (! Storage::disk('local')->put($cardPath, $cardEncoded)) {
             Storage::disk('local')->delete($licensePath);
             throw new RuntimeException('Failed to store the rider Ghana Card image.');
         }
@@ -108,12 +123,16 @@ class RiderProfileController extends Controller
     private function formatProfileResponse(RiderProfile $profile)
     {
         // Generate a signed URL valid for 15 minutes
-        $licenseUrl = URL::temporarySignedRoute(
-            'profile.image', now()->addMinutes(15), ['filename' => basename($profile->license_image_path)]
-        );
-        $cardUrl = URL::temporarySignedRoute(
-            'profile.image', now()->addMinutes(15), ['filename' => basename($profile->ghana_card_image_path)]
-        );
+        $licenseUrl = $profile->license_image_path
+            ? URL::temporarySignedRoute(
+                'profile.image', now()->addMinutes(15), ['filename' => basename($profile->license_image_path)]
+            )
+            : null;
+        $cardUrl = $profile->ghana_card_image_path
+            ? URL::temporarySignedRoute(
+                'profile.image', now()->addMinutes(15), ['filename' => basename($profile->ghana_card_image_path)]
+            )
+            : null;
 
         return [
             'id' => $profile->id,

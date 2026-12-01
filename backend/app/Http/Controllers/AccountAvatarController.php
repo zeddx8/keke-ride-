@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Intervention\Image\Drivers\Gd\Driver;
 use Intervention\Image\ImageManager;
 use RuntimeException;
+use Throwable;
 
 class AccountAvatarController extends Controller
 {
@@ -20,11 +22,17 @@ class AccountAvatarController extends Controller
         $user = $request->user();
         $oldPath = $user->avatar_path;
         $manager = new ImageManager(new Driver);
-        $image = $manager->read($validated['avatar']->getRealPath());
+        try {
+            $encoded = $manager->read($validated['avatar']->getRealPath())->cover(400, 400)->toJpeg(82)->toString();
+        } catch (Throwable) {
+            throw ValidationException::withMessages([
+                'avatar' => ['Invalid or unsupported image file. Please upload a valid JPEG, PNG, or WebP image.'],
+            ]);
+        }
 
         $filename = Str::random(40).'.jpg';
         $path = 'avatars/'.$filename;
-        if (! Storage::disk('local')->put($path, $image->cover(400, 400)->toJpeg(82)->toString())) {
+        if (! Storage::disk('local')->put($path, $encoded)) {
             throw new RuntimeException('Failed to store profile image.');
         }
 

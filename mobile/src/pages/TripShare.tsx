@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
 import L from 'leaflet';
 
@@ -24,8 +24,11 @@ const riderIcon = new L.Icon({
 
 const FitRoute = ({ trip }: { trip: SharedTrip }) => {
   const map = useMap();
+  const fittedTripIdRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (fittedTripIdRef.current === trip.id) return;
+    fittedTripIdRef.current = trip.id;
     const points: L.LatLngExpression[] = [
       [trip.pickup.latitude, trip.pickup.longitude],
       [trip.destination.latitude, trip.destination.longitude],
@@ -61,7 +64,10 @@ export default function TripShare({ token }: { token: string }) {
         const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api')
           .replace(/\/+$/, '');
         const response = await fetch(`${apiBaseUrl}/trip-share/${encodeURIComponent(token)}`, {
-          headers: { Accept: 'application/json' },
+          headers: {
+            Accept: 'application/json',
+            'Bypass-Tunnel-Reminder': 'true',
+          },
         });
         const body = await response.json();
         if (! active) return;

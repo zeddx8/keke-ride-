@@ -3,6 +3,7 @@ import apiClient from '../api/client';
 
 export async function registerRiderPushToken(): Promise<void> {
   try {
+    await FirebaseMessaging.removeAllListeners();
     await FirebaseMessaging.createChannel({
       id: 'ride_requests',
       name: 'Ride requests',

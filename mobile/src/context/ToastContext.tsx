@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, type ReactNode } from 'react';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
 
@@ -39,8 +39,13 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
   const info = useCallback((message: string) => showToast(message, 'info'), [showToast]);
   const warning = useCallback((message: string) => showToast(message, 'warning'), [showToast]);
 
+  const value = useMemo(
+    () => ({ showToast, success, error, info, warning, removeToast }),
+    [showToast, success, error, info, warning, removeToast],
+  );
+
   return (
-    <ToastContext.Provider value={{ showToast, success, error, info, warning, removeToast }}>
+    <ToastContext.Provider value={value}>
       {children}
       {/* Toast container floating at top center */}
       <div
@@ -116,6 +121,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useToast = () => {
   const context = useContext(ToastContext);
   if (!context) {

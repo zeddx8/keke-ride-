@@ -13,7 +13,9 @@ type AuditAction =
   | 'admin.role_changed'
   | 'admin.invited'
   | 'admin.activated'
-  | 'admin.deactivated';
+  | 'admin.deactivated'
+  | 'account.suspended'
+  | 'account.restored';
 
 interface AuditEntry {
   id: number;
@@ -45,6 +47,8 @@ const actionOptions: { value: AuditAction | 'all'; label: string }[] = [
   { value: 'admin.invited', label: 'Admin invited' },
   { value: 'admin.activated', label: 'Admin reactivated' },
   { value: 'admin.deactivated', label: 'Admin deactivated' },
+  { value: 'account.suspended', label: 'Account suspended' },
+  { value: 'account.restored', label: 'Account restored' },
 ];
 
 const actionLabel = (action: AuditAction) => (

@@ -16,6 +16,7 @@ interface DispatchOfferModalProps {
     delivery_instructions?: string | null;
   };
   durationSeconds?: number;
+  isAccepting?: boolean;
   onAccept: () => void;
   onDecline: () => void;
 }
@@ -23,28 +24,27 @@ interface DispatchOfferModalProps {
 export const DispatchOfferModal: React.FC<DispatchOfferModalProps> = ({
   trip,
   durationSeconds = 60,
+  isAccepting = false,
   onAccept,
   onDecline,
 }) => {
   const [timeLeft, setTimeLeft] = useState(durationSeconds);
 
   useEffect(() => {
-    // Trigger heavy incoming ride haptics
     haptics.rideIncoming();
 
-    const interval = setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          onDecline();
-          return 0;
-        }
-        return prev - 1;
-      });
+    const interval = window.setInterval(() => {
+      setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
 
-    return () => clearInterval(interval);
-  }, [onDecline]);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (timeLeft === 0) {
+      onDecline();
+    }
+  }, [onDecline, timeLeft]);
 
   const progressPercent = (timeLeft / durationSeconds) * 100;
   const strokeDashoffset = 283 - (283 * progressPercent) / 100;
@@ -161,23 +161,25 @@ export const DispatchOfferModal: React.FC<DispatchOfferModalProps> = ({
         <div className="mt-6 grid grid-cols-2 gap-3">
           <button
             type="button"
+            disabled={isAccepting}
             onClick={() => {
               haptics.tap();
               onDecline();
             }}
-            className="w-full rounded-2xl border border-slate-700 bg-slate-800/90 py-4 text-xs font-bold uppercase tracking-wider text-slate-300 hover:bg-slate-800 active:scale-[0.98] transition-all"
+            className="w-full rounded-2xl border border-slate-700 bg-slate-800/90 py-4 text-xs font-bold uppercase tracking-wider text-slate-300 hover:bg-slate-800 active:scale-[0.98] transition-all disabled:opacity-50"
           >
             Decline
           </button>
           <button
             type="button"
+            disabled={isAccepting}
             onClick={() => {
               haptics.success();
               onAccept();
             }}
-            className="w-full rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 py-4 text-xs font-black uppercase tracking-wider text-slate-950 shadow-xl shadow-amber-500/25 hover:from-amber-400 hover:to-amber-500 active:scale-[0.98] transition-all"
+            className="w-full rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 py-4 text-xs font-black uppercase tracking-wider text-slate-950 shadow-xl shadow-amber-500/25 hover:from-amber-400 hover:to-amber-500 active:scale-[0.98] transition-all disabled:opacity-60"
           >
-            Accept Ride
+            {isAccepting ? 'Accepting...' : 'Accept Ride'}
           </button>
         </div>
       </div>

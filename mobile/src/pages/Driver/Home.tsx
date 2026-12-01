@@ -8,6 +8,8 @@ import echo from '../../api/echo';
 import ReportTripIssue from '../../components/ReportTripIssue';
 import AccountAvatar from '../../components/AccountAvatar';
 import SettingsMenu from '../../components/SettingsMenu';
+import TripHistory from '../../components/TripHistory';
+import { LocationDisclosureModal } from '../../components/LocationDisclosureModal';
 import { DispatchOfferModal } from '../../components/DispatchOfferModal';
 import { useToast } from '../../context/ToastContext';
 
@@ -62,6 +64,8 @@ interface ActiveTrip {
   delivery_pin?: string | null;
   payment_method?: string;
   payment_status?: 'pending' | 'collected';
+  estimated_fare?: number | string;
+  estimated_distance_km?: number | string;
   pickup_latitude: number;
   pickup_longitude: number;
   destination_latitude: number;
@@ -87,6 +91,8 @@ const DriverHome = () => {
   const [incomingTrip, setIncomingTrip] = useState<IncomingTrip | null>(null);
   const [activeTrip, setActiveTrip] = useState<ActiveTrip | null>(null);
   const [isUpdatingTrip, setIsUpdatingTrip] = useState(false);
+  const [isAcceptingTrip, setIsAcceptingTrip] = useState(false);
+  const declinedTripIdsRef = useRef<Set<number>>(new Set());
   const [passengerPinInput, setPassengerPinInput] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [isRestoring, setIsRestoring] = useState(true);
@@ -100,7 +106,7 @@ const DriverHome = () => {
   const [alertsEnabled, setAlertsEnabled] = useState(() => localStorage.getItem('rider_alerts_enabled') === 'true');
   const [alertSetupError, setAlertSetupError] = useState<string | null>(null);
   const [navigationApp, setNavigationApp] = useState<'google_maps' | 'waze' | 'in_app'>('in_app');
-  const { location, error: locationError } = useLocation(!!activeTrip || isOnline);
+  const { location, error: locationError, getCurrentLocation } = useLocation(!!activeTrip || isOnline);
   const lastLocationUpdate = useRef<{ trackingKey: string; timestamp: number } | null>(null);
   const locationRef = useRef(location);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -109,6 +115,8 @@ const DriverHome = () => {
   const defaultLat = location?.coords.latitude ?? 5.1053;
   const defaultLng = location?.coords.longitude ?? -1.2466;
   const activeTripId = activeTrip?.id;
+  const activeTripStatus = activeTrip?.status;
+  const hasLocation = Boolean(location);
 
   useEffect(() => {
     apiClient.get<{ settings: { navigation_app: 'google_maps' | 'waze' | 'in_app' } }>('/settings')
@@ -240,7 +248,13 @@ const DriverHome = () => {
         setIsOnline(data.is_online);
 
         if (!data.trip) {
-          setActiveTrip(null);
+          setActiveTrip((current) => (
+            current?.status === 'completed'
+            && current.payment_method === 'cash'
+            && current.payment_status !== 'collected'
+              ? current
+              : null
+          ));
           setRestoreError(null);
           return;
         }
@@ -297,7 +311,7 @@ const DriverHome = () => {
   }, [user]);
 
   useEffect(() => {
-    if (!activeTripId || !activeTrip) return;
+    if (!activeTripId || !activeTripStatus || !hasLocation) return;
 
     const controller = new AbortController();
     let requestInFlight = false;
@@ -348,7 +362,7 @@ const DriverHome = () => {
       controller.abort();
       window.clearInterval(interval);
     };
-  }, [activeTrip, activeTripId]);
+  }, [activeTripId, activeTripStatus, hasLocation]);
 
   useEffect(() => {
     if ((!activeTripId && !isOnline) || !location) return;
@@ -439,7 +453,7 @@ const DriverHome = () => {
       requestInFlight = true;
       try {
         const { data } = await apiClient.get<{ trip: IncomingTrip | null }>('/rider/incoming');
-        if (!data.trip) {
+        if (!data.trip || declinedTripIdsRef.current.has(data.trip.trip_id)) {
           setIncomingTrip(null);
           return;
         }
@@ -478,7 +492,7 @@ const DriverHome = () => {
     const refreshFromNotification = () => {
       void apiClient.get<{ trip: IncomingTrip | null }>('/rider/incoming')
         .then(({ data }) => {
-          if (!data.trip) {
+          if (!data.trip || declinedTripIdsRef.current.has(data.trip.trip_id)) {
             setIncomingTrip(null);
             return;
           }
@@ -528,13 +542,16 @@ const DriverHome = () => {
     }
   };
 
-  const handleAcceptTrip = async () => {
-    if (!incomingTrip) return;
-    
+  const handleAcceptTrip = useCallback(async () => {
+    if (!incomingTrip || isAcceptingTrip) return;
+
+    setIsAcceptingTrip(true);
     try {
       const response = await apiClient.post<ActiveTrip>(`/trips/${incomingTrip.trip_id}/accept`);
       setNavigation(null);
       setNavigationError(null);
+      setPassengerPinInput('');
+      setPinError(null);
       setActiveTrip(response.data);
       setIncomingTrip(null);
     } catch (error: unknown) {
@@ -543,17 +560,48 @@ const DriverHome = () => {
         : undefined;
       toast.error(message || 'Failed to accept. Another driver may have taken it.');
       setIncomingTrip(null);
+    } finally {
+      setIsAcceptingTrip(false);
     }
-  };
+  }, [incomingTrip, isAcceptingTrip, toast]);
 
-  const handleDeclineTrip = () => {
+  const handleDeclineTrip = useCallback(async () => {
+    if (!incomingTrip) return;
+    const tripId = incomingTrip.trip_id;
+    declinedTripIdsRef.current.add(tripId);
     setIncomingTrip(null);
+    try {
+      await apiClient.post(`/trips/${tripId}/decline`);
+    } catch {
+      // Best-effort server decline; local declinedTripIdsRef prevents re-opening
+    }
+  }, [incomingTrip]);
+
+  const cancelAcceptedTrip = async () => {
+    if (!activeTrip || isUpdatingTrip) return;
+    setIsUpdatingTrip(true);
+    try {
+      await apiClient.post(`/trips/${activeTrip.id}/cancel`);
+      setActiveTrip(null);
+      setNavigation(null);
+      setNavigationError(null);
+      setPassengerPinInput('');
+      setPinError(null);
+      toast.info('Trip cancelled.');
+    } catch (error: unknown) {
+      const message = axios.isAxiosError<{ message?: string }>(error)
+        ? error.response?.data?.message
+        : undefined;
+      toast.error(message || 'Could not cancel this trip.');
+    } finally {
+      setIsUpdatingTrip(false);
+    }
   };
 
   const advanceTrip = async () => {
     if (!activeTrip || isUpdatingTrip) return;
 
-    // Verify Passenger Ride PIN or Delivery Handover PIN
+    // Verify Passenger Ride PIN (client-side for standard ride) or Delivery Handover PIN (verified by backend)
     if (activeTrip.status === 'arrived' && activeTrip.service_type !== 'delivery') {
       const expectedPin = String(((activeTrip.id * 137 + 1000) % 9000) + 1000);
       if (passengerPinInput.trim() !== expectedPin) {
@@ -562,9 +610,8 @@ const DriverHome = () => {
       }
       setPinError(null);
     } else if (activeTrip.status === 'started' && activeTrip.service_type === 'delivery') {
-      const expectedPin = activeTrip.delivery_pin || String(((activeTrip.id * 137 + 1000) % 9000) + 1000);
-      if (passengerPinInput.trim() !== expectedPin) {
-        setPinError('Invalid delivery PIN. Ask the recipient for their delivery code.');
+      if (passengerPinInput.trim().length !== 4) {
+        setPinError('Enter the 4-digit delivery PIN from the recipient.');
         return;
       }
       setPinError(null);
@@ -585,21 +632,30 @@ const DriverHome = () => {
         id: number;
         status: ActiveTrip['status'];
         rider_id: number;
-        payment_method: string;
-        payment_status: 'pending' | 'collected';
+        payment_method?: string;
+        payment_status?: 'pending' | 'collected';
+        estimated_fare?: number | string;
       }>(
         `/trips/${activeTrip.id}/status`,
-        { status: nextStatus },
+        {
+          status: nextStatus,
+          ...(nextStatus === 'completed' && activeTrip.service_type === 'delivery'
+            ? { delivery_pin: passengerPinInput.trim() }
+            : {}),
+        },
       );
 
       if (response.data.status === 'completed') {
         setNavigation(null);
         setNavigationError(null);
+        setPassengerPinInput('');
+        setPinError(null);
         setActiveTrip({
           ...activeTrip,
           status: 'completed',
-          payment_method: response.data.payment_method,
-          payment_status: response.data.payment_status,
+          payment_method: response.data.payment_method ?? activeTrip.payment_method,
+          payment_status: response.data.payment_status ?? activeTrip.payment_status,
+          estimated_fare: response.data.estimated_fare ?? activeTrip.estimated_fare,
         });
         apiClient.get<RiderSummary>('/rider/summary')
           .then(({ data }) => {
@@ -614,9 +670,18 @@ const DriverHome = () => {
       } else {
         setNavigation(null);
         setNavigationError(null);
+        setPassengerPinInput('');
+        setPinError(null);
         setActiveTrip({ ...activeTrip, status: response.data.status });
       }
     } catch (error: unknown) {
+      const pinErr = axios.isAxiosError<{ errors?: { delivery_pin?: string[] } }>(error)
+        ? error.response?.data?.errors?.delivery_pin?.[0]
+        : undefined;
+      if (pinErr) {
+        setPinError(pinErr);
+        return;
+      }
       const message = axios.isAxiosError<{ message?: string; errors?: { status?: string[] } }>(error)
         ? error.response?.data?.errors?.status?.[0] || error.response?.data?.message
         : undefined;
@@ -713,10 +778,12 @@ const DriverHome = () => {
             >
               {alertsEnabled ? 'Alerts on' : 'Enable alerts'}
             </button>
+            <TripHistory />
             <SettingsMenu role="rider" />
           </div>
         </div>
       </div>
+      <LocationDisclosureModal onConsent={() => void getCurrentLocation()} />
 
       {/* Map Interface */}
       <div className="flex-grow z-0">
@@ -744,6 +811,7 @@ const DriverHome = () => {
       {/* Incoming Trip Overlay with 60s Radial Countdown & Haptics */}
       {incomingTrip && !activeTrip && (
         <DispatchOfferModal
+          key={incomingTrip.trip_id}
           trip={{
             id: incomingTrip.trip_id,
             pickup_location: incomingTrip.pickup_location || null,
@@ -758,8 +826,9 @@ const DriverHome = () => {
             delivery_instructions: incomingTrip.delivery_instructions,
           }}
           durationSeconds={incomingTrip.timeout_seconds || 60}
-          onAccept={handleAcceptTrip}
-          onDecline={handleDeclineTrip}
+          isAccepting={isAcceptingTrip}
+          onAccept={() => void handleAcceptTrip()}
+          onDecline={() => void handleDeclineTrip()}
         />
       )}
 
@@ -801,6 +870,11 @@ const DriverHome = () => {
                   : (activeTrip.service_type === 'delivery' ? 'Delivering Package' : 'Trip in Progress')}
               </h3>
               <p className="text-sm text-gray-500 mb-2">{activeTrip.landmark_note || 'Head to location'}</p>
+              {activeTrip.estimated_fare !== undefined && (
+                <p className="text-xs font-semibold text-slate-700 mb-3">
+                  Fare: ₵{Number(activeTrip.estimated_fare).toFixed(2)} · Payment: {(activeTrip.payment_method || 'cash').replace('_', ' ')}
+                </p>
+              )}
 
               {/* Delivery Details Card for Driver */}
               {activeTrip.service_type === 'delivery' && (
@@ -884,6 +958,14 @@ const DriverHome = () => {
                     ? 'Cash Collected'
                     : isUpdatingTrip ? 'Recording...' : 'Confirm Cash Collected'}
                 </button>
+              ) : activeTrip.status === 'completed' ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTrip(null)}
+                  className="w-full bg-slate-900 text-white font-bold py-4 rounded-xl shadow-md"
+                >
+                  Done
+                </button>
               ) : tripAction && (
                 <button
                   onClick={advanceTrip}
@@ -891,6 +973,16 @@ const DriverHome = () => {
                   className="w-full bg-brand text-slate-950 font-bold py-4 rounded-xl shadow-md shadow-amber-500/20 hover:bg-amber-400 active:scale-[0.99] transition-all disabled:opacity-70"
                 >
                   {isUpdatingTrip ? 'Updating...' : tripAction.title}
+                </button>
+              )}
+              {(activeTrip.status === 'accepted' || activeTrip.status === 'arrived') && (
+                <button
+                  type="button"
+                  onClick={() => void cancelAcceptedTrip()}
+                  disabled={isUpdatingTrip}
+                  className="mt-2 w-full rounded-xl border border-slate-200 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  Cancel trip
                 </button>
               )}
               <ReportTripIssue tripId={activeTrip.id} />

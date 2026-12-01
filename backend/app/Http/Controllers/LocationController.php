@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Events\RiderLocationUpdated;
 use App\Models\RiderLocation;
 use App\Models\Trip;
+use Illuminate\Broadcasting\BroadcastException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -106,12 +107,16 @@ class LocationController extends Controller
         );
 
         foreach ($activeTrips as $trip) {
-            event(new RiderLocationUpdated(
-                $trip->id,
-                (float) $location->latitude,
-                (float) $location->longitude,
-                $rider,
-            ));
+            try {
+                event(new RiderLocationUpdated(
+                    $trip->id,
+                    (float) $location->latitude,
+                    (float) $location->longitude,
+                    $rider,
+                ));
+            } catch (BroadcastException $exception) {
+                report($exception);
+            }
         }
 
         return response()->json([

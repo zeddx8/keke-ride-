@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { AppGoogleMap } from '../../components/AppGoogleMap';
 import { useAuth } from '../../context/AuthContext';
@@ -8,6 +8,8 @@ import echo from '../../api/echo';
 import ReportTripIssue from '../../components/ReportTripIssue';
 import AccountAvatar from '../../components/AccountAvatar';
 import SettingsMenu from '../../components/SettingsMenu';
+import TripSafety from '../../components/TripSafety';
+import TripHistory from '../../components/TripHistory';
 import { LocationDisclosureModal } from '../../components/LocationDisclosureModal';
 import { useToast } from '../../context/ToastContext';
 
@@ -120,9 +122,15 @@ interface EstimateError {
   message: string;
 }
 
-const getEstimateKey = (pickup: Coordinates, destination: Coordinates) => (
-  `${pickup.lat},${pickup.lng}:${destination.lat},${destination.lng}`
+const getEstimateKey = (pickup: Coordinates, destination: Coordinates, serviceMode: 'ride' | 'delivery') => (
+  `${serviceMode}:${pickup.lat},${pickup.lng}:${destination.lat},${destination.lng}`
 );
+
+const PAYMENT_LABELS: Record<'cash' | 'wallet' | 'mobile_money', string> = {
+  cash: 'Cash',
+  wallet: 'Keke Wallet',
+  mobile_money: 'Mobile Money',
+};
 
 const PassengerHome = () => {
   const { user, updateAvatar } = useAuth();
@@ -135,9 +143,12 @@ const PassengerHome = () => {
   const [isSearching, setIsSearching] = useState(false);
   const [showBookingReview, setShowBookingReview] = useState(false);
   const [searchingTripId, setSearchingTripId] = useState<number | null>(null);
+  const searchingTripIdRef = useRef<number | null>(null);
+  const lastPlaceQueryRef = useRef<string>('');
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
   const [activeTrip, setActiveTrip] = useState<AcceptedTrip | null>(null);
-  const { location, error: locationError } = useLocation(!!activeTrip);
+  const { location, error: locationError, getCurrentLocation } = useLocation(!!activeTrip);
+  const [savedPlaces, setSavedPlaces] = useState<Array<{ id: number; name: string; label: string; latitude: number; longitude: number }>>([]);
   const [tripRoute, setTripRoute] = useState<TripRoute | null>(null);
   const [riderLocation, setRiderLocation] = useState<RiderLocation | null>(null);
   const [destination, setDestination] = useState<Coordinates | null>(null);
@@ -162,12 +173,16 @@ const PassengerHome = () => {
   const defaultLat = location?.coords.latitude ?? 5.1053;
   const defaultLng = location?.coords.longitude ?? -1.2466;
   const pickup = { lat: defaultLat, lng: defaultLng };
-  const estimateKey = destination ? getEstimateKey(pickup, destination) : null;
+  const estimateKey = destination ? getEstimateKey(pickup, destination, serviceMode) : null;
   const estimate = estimateKey && estimateState?.key === estimateKey ? estimateState.data : null;
   const currentEstimateError = estimateKey && estimateError?.key === estimateKey
     ? estimateError.message
     : null;
   const isEstimating = !!destination && !estimate && !currentEstimateError;
+
+  useEffect(() => {
+    searchingTripIdRef.current = searchingTripId;
+  }, [searchingTripId]);
 
   useEffect(() => {
     apiClient.get<{
@@ -179,6 +194,12 @@ const PassengerHome = () => {
       .then(({ data }) => {
         setServiceMode(data.settings.default_service_type || 'ride');
         setPaymentMethod(data.settings.payment_method || 'cash');
+      })
+      .catch(() => undefined);
+
+    apiClient.get<{ saved_places: Array<{ id: number; name: string; label: string; latitude: number; longitude: number }> }>('/passenger/saved-places')
+      .then(({ data }) => {
+        setSavedPlaces(data.saved_places || []);
       })
       .catch(() => undefined);
   }, []);
@@ -201,6 +222,10 @@ const PassengerHome = () => {
           rider_name: event.trip.rider_name,
           rider_phone: event.trip.rider_phone,
           payment_method: event.trip.payment_method,
+          service_type: event.trip.service_type,
+          recipient_name: event.trip.recipient_name,
+          recipient_phone: event.trip.recipient_phone,
+          delivery_pin: event.trip.delivery_pin,
         });
         setIsSearching(false);
         setSearchingTripId(null);
@@ -209,11 +234,18 @@ const PassengerHome = () => {
       })
       .listen('.TripStatusUpdated', (event: TripEvent) => {
         if (event.trip.status === 'cancelled') {
-          if (event.trip.id === searchingTripId) {
+          if (event.trip.id === searchingTripIdRef.current) {
             setIsSearching(false);
             setSearchingTripId(null);
             setTripRoute(null);
             setRequestError(event.trip.message || 'No riders accepted. Please try again.');
+          } else {
+            setActiveTrip((currentTrip) => {
+              if (!currentTrip || currentTrip.id !== event.trip.id) return currentTrip;
+              toast.warning(event.trip.message || 'This trip was cancelled.');
+              setTripRoute(null);
+              return null;
+            });
           }
           return;
         }
@@ -234,6 +266,10 @@ const PassengerHome = () => {
               rider_name: event.trip.rider_name || currentTrip.rider_name,
               rider_phone: event.trip.rider_phone || currentTrip.rider_phone,
               payment_method: event.trip.payment_method || currentTrip.payment_method,
+              service_type: event.trip.service_type || currentTrip.service_type,
+              recipient_name: event.trip.recipient_name ?? currentTrip.recipient_name,
+              recipient_phone: event.trip.recipient_phone ?? currentTrip.recipient_phone,
+              delivery_pin: event.trip.delivery_pin ?? currentTrip.delivery_pin,
             };
           }
           return currentTrip;
@@ -242,15 +278,24 @@ const PassengerHome = () => {
         if (event.trip.status === 'completed') {
           setSearchingTripId(null);
           setTripRoute(null);
+          setDestination(null);
+          setDestinationName('');
+          setDestinationSearch('');
+          setPickupNote('');
+          setPackageDescription('');
+          setRecipientName('');
+          setRecipientPhone('');
+          setDeliveryInstructions('');
           toast.success('Trip completed! You can rate your ride and view receipt in Trip History.');
         }
       });
 
     return () => {
       channel.stopListening('.TripAccepted');
+      channel.stopListening('.TripStatusUpdated');
       echo.leave(`passenger.${user.id}`);
     };
-  }, [searchingTripId, user]);
+  }, [toast, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -320,6 +365,8 @@ const PassengerHome = () => {
               current?.id === trip.id
               && current.status === trip.status
               && current.rider_phone === trip.rider?.phone
+              && current.delivery_pin === trip.delivery_pin
+              && current.service_type === trip.service_type
             ) return current;
             if (
               trip.status === 'accepted'
@@ -392,10 +439,11 @@ const PassengerHome = () => {
 
   useEffect(() => {
     const query = destinationSearch.trim();
-    if (query.length < 3 || (destination && query === destinationName)) return;
+    if (query.length < 3 || query === lastPlaceQueryRef.current) return;
 
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
+      lastPlaceQueryRef.current = query;
       setIsSearchingPlaces(true);
       setPlaceSearchError(null);
       apiClient.get<{ results: PlaceResult[] }>('/trips/places', {
@@ -404,7 +452,6 @@ const PassengerHome = () => {
       })
         .then(({ data }) => {
           setPlaceResults(data.results);
-          // Auto-locate and pin on map if matches are found
           if (data.results && data.results.length > 0) {
             const topMatch = data.results[0];
             setDestination({ lat: topMatch.latitude, lng: topMatch.longitude });
@@ -428,7 +475,7 @@ const PassengerHome = () => {
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [destination, destinationName, destinationSearch]);
+  }, [destinationSearch]);
 
   useEffect(() => {
     if (activeTrip || !destination || !estimateKey) return;
@@ -440,6 +487,7 @@ const PassengerHome = () => {
       pickup_lng: pickup.lng,
       destination_lat: destination.lat,
       destination_lng: destination.lng,
+      service_type: serviceMode,
     }, { signal: controller.signal })
       .then((response) => {
         setEstimateState({ key: estimateKey, data: response.data });
@@ -456,7 +504,7 @@ const PassengerHome = () => {
       });
 
     return () => controller.abort();
-  }, [activeTrip, defaultLat, defaultLng, destination, estimateAttempt, estimateKey, pickup.lat, pickup.lng]);
+  }, [activeTrip, defaultLat, defaultLng, destination, estimateAttempt, estimateKey, pickup.lat, pickup.lng, serviceMode]);
 
   const handleDestinationSelect = (coordinates: Coordinates) => {
     setDestination(coordinates);
@@ -469,6 +517,7 @@ const PassengerHome = () => {
   };
 
   const handlePlaceSelect = (place: PlaceResult) => {
+    lastPlaceQueryRef.current = place.label;
     setDestination({ lat: place.latitude, lng: place.longitude });
     setDestinationName(place.label);
     setDestinationSearch(place.label);
@@ -483,10 +532,25 @@ const PassengerHome = () => {
       setRequestError('Tap the map to choose your destination first.');
       return;
     }
+    if (currentEstimateError) {
+      setEstimateAttempt((attempt) => attempt + 1);
+      return;
+    }
     if (!estimate) {
       setRequestError('Wait for the fare estimate before requesting your ride.');
       return;
     }
+    if (serviceMode === 'delivery') {
+      if (!packageDescription.trim()) {
+        setRequestError('Enter a short description of the package.');
+        return;
+      }
+      if (!recipientName.trim() || !recipientPhone.trim()) {
+        setRequestError('Enter the recipient’s name and phone number.');
+        return;
+      }
+    }
+    setRequestError(null);
     setShowBookingReview(true);
   };
 
@@ -509,6 +573,7 @@ const PassengerHome = () => {
       const response = await apiClient.post<{
         id: number;
         status: string;
+        estimated_fare?: number | string;
         route_geometry: RouteCoordinate[];
         payment_method: 'cash' | 'wallet' | 'mobile_money';
       }>('/trips', {
@@ -536,7 +601,7 @@ const PassengerHome = () => {
         pickupNote: pickupNote.trim() || null,
         destination: tripDestination,
         destinationLabel: tripDestinationLabel,
-        estimatedFare: tripEstimate.estimated_fare,
+        estimatedFare: Number(response.data.estimated_fare ?? tripEstimate.estimated_fare),
         paymentMethod: response.data.payment_method || paymentMethod,
         routeGeometry: response.data.route_geometry,
       });
@@ -597,7 +662,7 @@ const PassengerHome = () => {
 
   return (
     <div className="dashboard-shell passenger-dashboard relative h-screen w-full flex flex-col">
-      <LocationDisclosureModal onConsent={() => {}} />
+      <LocationDisclosureModal onConsent={() => void getCurrentLocation()} />
       <div className="absolute top-0 w-full z-[1000] p-4 pt-[calc(env(safe-area-inset-top)+1rem)] bg-gradient-to-b from-white/95 to-transparent pointer-events-none">
         <div className="dashboard-topbar flex justify-between items-center bg-white/95 backdrop-blur-xl p-3 rounded-2xl shadow-lg shadow-slate-900/10 border border-white/80 pointer-events-auto">
           <div className="flex items-center space-x-3">
@@ -616,6 +681,7 @@ const PassengerHome = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <TripHistory />
             <SettingsMenu role="passenger" />
           </div>
         </div>
@@ -759,10 +825,46 @@ const PassengerHome = () => {
             </div>
           )}
 
-          {activeTrip && <ReportTripIssue tripId={activeTrip.id} />}
+          {activeTrip && user && (
+            <>
+              <TripSafety
+                userId={user.id}
+                tripId={activeTrip.id}
+                status={activeTrip.status}
+                pickup={tripRoute?.id === activeTrip.id ? tripRoute.pickup : pickup}
+                pickupLabel={tripRoute?.id === activeTrip.id ? tripRoute.pickupLabel : (location ? 'Current GPS Location' : 'Cape Coast')}
+                pickupNote={tripRoute?.id === activeTrip.id ? tripRoute.pickupNote : (pickupNote.trim() || null)}
+                destination={tripRoute?.id === activeTrip.id ? tripRoute.destination : (destination || pickup)}
+                destinationLabel={tripRoute?.id === activeTrip.id ? tripRoute.destinationLabel : (destinationName.trim() || 'Destination')}
+                estimatedFare={tripRoute?.id === activeTrip.id ? tripRoute.estimatedFare : (estimate?.estimated_fare ?? 0)}
+                paymentMethod={activeTrip.payment_method || paymentMethod}
+                passengerLocation={location ? { lat: location.coords.latitude, lng: location.coords.longitude } : null}
+                riderLocation={riderLocation?.trip_id === activeTrip.id ? { lat: riderLocation.lat, lng: riderLocation.lng } : null}
+              />
+              <ReportTripIssue tripId={activeTrip.id} />
+            </>
+          )}
 
           {!activeTrip && !isSearching && (
             <div className="mb-4 space-y-3">
+              {savedPlaces.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {savedPlaces.map((place) => (
+                    <button
+                      key={place.id}
+                      type="button"
+                      onClick={() => handlePlaceSelect({
+                        label: place.label,
+                        latitude: Number(place.latitude),
+                        longitude: Number(place.longitude),
+                      })}
+                      className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                    >
+                      ★ {place.name}
+                    </button>
+                  ))}
+                </div>
+              )}
               <label className="block text-sm font-medium text-gray-700" htmlFor="destination-search">
                 Search for a destination
               </label>
@@ -922,7 +1024,9 @@ const PassengerHome = () => {
                   </p>
                   <p className="mt-1 text-xs text-gray-600">About {estimate.duration_minutes.toFixed(0)} minutes by road</p>
                   <p className="mt-1 text-xs text-gray-500">{estimate.estimate_note}</p>
-                  <p className="mt-1 text-xs text-gray-600">Cash payment to the rider at trip completion.</p>
+                  <p className="mt-1 text-xs text-gray-600">
+                    Payment method: <strong>{PAYMENT_LABELS[paymentMethod]}</strong>
+                  </p>
                 </div>
               )}
             </div>
@@ -940,7 +1044,7 @@ const PassengerHome = () => {
           
           <button
             onClick={handleRequestRide}
-            disabled={isRequesting || isSearching || !!activeTrip || !destination || !estimate}
+            disabled={isRequesting || isSearching || !!activeTrip || !destination || isEstimating || (!estimate && !currentEstimateError)}
             className="w-full bg-brand text-slate-950 font-bold py-4 rounded-xl shadow-md shadow-amber-500/20 hover:bg-amber-400 active:scale-[0.99] transition-all disabled:opacity-70 flex justify-center items-center"
           >
             {isRequesting ? (
@@ -989,14 +1093,34 @@ const PassengerHome = () => {
             aria-labelledby="booking-review-title"
             className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl"
           >
-            <h2 id="booking-review-title" className="text-xl font-bold text-gray-900">Review your ride</h2>
+            <h2 id="booking-review-title" className="text-xl font-bold text-gray-900">
+              {serviceMode === 'delivery' ? 'Review your delivery' : 'Review your ride'}
+            </h2>
             <div className="mt-4 space-y-3 rounded-2xl bg-gray-50 p-4 text-sm">
               <p><span className="font-semibold">Pickup:</span> {location ? 'Your current location' : 'Cape Coast fallback location'}</p>
               {pickupNote.trim() && <p><span className="font-semibold">Pickup instructions:</span> {pickupNote.trim()}</p>}
               <p><span className="font-semibold">Destination:</span> {destinationName.trim() || 'Map pin destination'}</p>
+              {serviceMode === 'delivery' && (
+                <>
+                  <p><span className="font-semibold">Package:</span> {packageCategory} — {packageDescription.trim()}</p>
+                  <p><span className="font-semibold">Recipient:</span> {recipientName.trim()} ({recipientPhone.trim()})</p>
+                </>
+              )}
               <p><span className="font-semibold">Distance:</span> approx. {estimate.estimated_distance_km.toFixed(2)} km</p>
               <p><span className="font-semibold">Estimated fare:</span> ₵{estimate.estimated_fare.toFixed(2)}</p>
-              <p><span className="font-semibold">Payment:</span> Cash, paid to the rider after the trip.</p>
+              <div>
+                <label htmlFor="review-payment-method" className="font-semibold block mb-1">Payment method:</label>
+                <select
+                  id="review-payment-method"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'wallet' | 'mobile_money')}
+                  className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-900"
+                >
+                  <option value="cash">Cash</option>
+                  <option value="wallet">Keke Wallet</option>
+                  <option value="mobile_money">Mobile Money</option>
+                </select>
+              </div>
             </div>
             <p className="mt-3 text-xs leading-relaxed text-gray-600">
               Fare and travel time are estimates. You may cancel while the app is searching for a rider. Once a rider accepts, cancellation is not available in the app.

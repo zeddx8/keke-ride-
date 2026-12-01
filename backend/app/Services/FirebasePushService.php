@@ -19,7 +19,7 @@ class FirebasePushService
             return false;
         }
 
-        $serverKey = env('FIREBASE_SERVER_KEY');
+        $serverKey = config('services.firebase.server_key');
         if (! $serverKey) {
             Log::warning('Firebase push delivery is not configured.', [
                 'rider_id' => $rider->id,
@@ -37,7 +37,7 @@ class FirebasePushService
                 'priority' => 'high',
                 'notification' => [
                     'title' => 'New ride request',
-                    'body' => 'Accept a trip to ' . ($trip->dropoff_address ?: 'your destination'),
+                    'body' => 'Accept a trip to ' . ($trip->destination_location ?: 'your destination'),
                     'android_channel_id' => 'ride_requests',
                 ],
                 'data' => [

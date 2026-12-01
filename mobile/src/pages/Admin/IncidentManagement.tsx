@@ -100,6 +100,7 @@ const IncidentManagement = ({
   const [busyIncidentId, setBusyIncidentId] = useState<number | null>(null);
 
   const loadIncidents = useCallback(async (signal?: AbortSignal) => {
+    setIsLoading(true);
     setError(null);
     try {
       const { data } = await apiClient.get<{
@@ -158,8 +159,9 @@ const IncidentManagement = ({
     setError(null);
     setMessage(null);
     try {
+      const effectiveTripId = reportTripId ?? tripId;
       await apiClient.post('/admin/incidents', {
-        trip_id: Number(tripId),
+        trip_id: Number(effectiveTripId),
         category,
         summary: summary.trim(),
         details: details.trim(),

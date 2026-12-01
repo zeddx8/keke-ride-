@@ -41,6 +41,11 @@ class PlaceSearchService
 
     private function fetchGooglePlaces(string $query, string $apiKey): array
     {
+        $interval = max(1, (int) config('services.place_search.provider_interval_seconds', 1));
+        if (! Cache::add('place-search:provider-rate-limit', true, now()->addSeconds($interval))) {
+            throw new TripRoutingException('Place search is receiving requests too quickly. Please try again shortly.', 429);
+        }
+
         try {
             $regionCode = strtoupper(explode(',', (string) config('services.place_search.country_codes', 'GH'))[0]);
             $response = Http::withHeaders([

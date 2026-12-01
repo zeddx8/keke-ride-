@@ -8,9 +8,12 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use App\Models\TripIncident;
 use Intervention\Image\Drivers\Gd\Driver;
 use Intervention\Image\ImageManager;
+use RuntimeException;
+use Throwable;
 
 class AccountSettingsController extends Controller
 {
@@ -27,7 +30,7 @@ class AccountSettingsController extends Controller
 
         $validated = $request->validate([
             'push_notifications_enabled' => ['sometimes', 'boolean'],
-            'preferred_language' => ['sometimes', 'string', 'in:en,tw,gau'],
+            'preferred_language' => ['sometimes', 'string', 'in:en,tw,fat,gau'],
             'first_name' => ['sometimes', 'nullable', 'string', 'max:80'],
             'last_name' => ['sometimes', 'nullable', 'string', 'max:80'],
             'email' => ['sometimes', 'nullable', 'email', 'max:255', 'unique:users,email,'.$request->user()->id],
@@ -52,10 +55,13 @@ class AccountSettingsController extends Controller
         ]);
 
         if (array_key_exists('first_name', $validated) || array_key_exists('last_name', $validated)) {
-            $validated['name'] = trim(
-                ($validated['first_name'] ?? $request->user()->first_name ?? '').' '.
-                ($validated['last_name'] ?? $request->user()->last_name ?? '')
-            ) ?: null;
+            $firstName = array_key_exists('first_name', $validated)
+                ? $validated['first_name']
+                : $request->user()->first_name;
+            $lastName = array_key_exists('last_name', $validated)
+                ? $validated['last_name']
+                : $request->user()->last_name;
+            $validated['name'] = trim(($firstName ?? '').' '.($lastName ?? '')) ?: null;
         }
 
         $request->user()->update($validated);
@@ -89,10 +95,23 @@ class AccountSettingsController extends Controller
         $profile = $user->riderProfile;
         abort_if(! $profile, 404, 'Submit a rider profile first.');
 
-        $image = (new ImageManager(new Driver))->read($validated['selfie']->getRealPath());
+        try {
+            $encoded = (new ImageManager(new Driver))
+                ->read($validated['selfie']->getRealPath())
+                ->cover(800, 800)
+                ->toJpeg(82)
+                ->toString();
+        } catch (Throwable) {
+            throw ValidationException::withMessages([
+                'selfie' => ['Invalid or unsupported selfie image. Please upload a valid JPEG, PNG, or WebP image.'],
+            ]);
+        }
+
         $filename = Str::random(40).'.jpg';
         $path = 'selfies/'.$filename;
-        Storage::disk('local')->put($path, $image->cover(800, 800)->toJpeg(82)->toString());
+        if (! Storage::disk('local')->put($path, $encoded)) {
+            throw new RuntimeException('Failed to store identity selfie.');
+        }
 
         if ($profile->selfie_image_path) {
             Storage::disk('local')->delete($profile->selfie_image_path);
@@ -115,25 +134,31 @@ class AccountSettingsController extends Controller
         $user = $request->user();
         abort_unless($user->role === 'rider', 403);
 
-        if ($validated['action'] === 'start') {
-            if (! $user->shift_started_at) {
-                $user->update(['shift_started_at' => now(), 'shift_break_started_at' => null]);
+        $user = DB::transaction(function () use ($request, $validated) {
+            $lockedUser = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+
+            if ($validated['action'] === 'start') {
+                if (! $lockedUser->shift_started_at) {
+                    $lockedUser->update(['shift_started_at' => now(), 'shift_break_started_at' => null]);
+                }
+            } elseif ($validated['action'] === 'stop') {
+                $elapsed = 0;
+                if ($lockedUser->shift_started_at) {
+                    $elapsed = max(0, (int) $lockedUser->shift_started_at->diffInSeconds(now(), true));
+                }
+                $lockedUser->update([
+                    'shift_seconds_total' => $lockedUser->shift_seconds_total + $elapsed,
+                    'shift_started_at' => null,
+                    'shift_break_started_at' => null,
+                ]);
+            } else {
+                $lockedUser->update([
+                    'shift_break_started_at' => $lockedUser->shift_break_started_at ? null : now(),
+                ]);
             }
-        } elseif ($validated['action'] === 'stop') {
-            $elapsed = 0;
-            if ($user->shift_started_at) {
-                $elapsed = now()->diffInSeconds($user->shift_started_at);
-            }
-            $user->update([
-                'shift_seconds_total' => $user->shift_seconds_total + $elapsed,
-                'shift_started_at' => null,
-                'shift_break_started_at' => null,
-            ]);
-        } else {
-            $user->update([
-                'shift_break_started_at' => $user->shift_break_started_at ? null : now(),
-            ]);
-        }
+
+            return $lockedUser->fresh();
+        });
 
         return response()->json(['settings' => $this->settings($user)]);
     }
@@ -260,14 +285,39 @@ class AccountSettingsController extends Controller
     public function deleteAccount(Request $request)
     {
         $user = $request->user();
+
+        $hasActiveTrip = Trip::query()
+            ->where(fn ($query) => $query->where('passenger_id', $user->id)->orWhere('rider_id', $user->id))
+            ->whereIn('status', ['searching', 'accepted', 'arrived', 'started'])
+            ->exists();
+
+        if ($hasActiveTrip) {
+            throw ValidationException::withMessages([
+                'account' => ['Complete or cancel your active trip before deleting your account.'],
+            ]);
+        }
+
+        $hasTripOrIncidentHistory = Trip::query()
+            ->where(fn ($query) => $query->where('passenger_id', $user->id)->orWhere('rider_id', $user->id))
+            ->exists()
+            || TripIncident::query()->where('created_by', $user->id)->exists();
+
+        if ($hasTripOrIncidentHistory) {
+            throw ValidationException::withMessages([
+                'account' => ['Accounts with trip or incident history cannot be deleted directly. Please contact support to deactivate your account.'],
+            ]);
+        }
+
         $avatarPath = $user->avatar_path;
-        $user->tokens()->delete();
+
+        DB::transaction(function () use ($user) {
+            $user->tokens()->delete();
+            $user->delete();
+        });
 
         if ($avatarPath) {
             Storage::disk('local')->delete($avatarPath);
         }
-
-        $user->delete();
 
         return response()->json(['message' => 'Account deleted.']);
     }

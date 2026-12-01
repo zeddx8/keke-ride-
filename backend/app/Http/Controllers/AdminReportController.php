@@ -81,7 +81,7 @@ class AdminReportController extends Controller
         $start = CarbonImmutable::createFromFormat('Y-m-d', $validated['start_date'])->startOfDay();
         $end = CarbonImmutable::createFromFormat('Y-m-d', $validated['end_date'])->endOfDay();
 
-        if ($start->diffInDays($end) > 365) {
+        if ($start->diffInDays($end->startOfDay()) > 365) {
             throw ValidationException::withMessages([
                 'end_date' => ['The report date range cannot exceed 366 days.'],
             ]);

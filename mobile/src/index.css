@@ -155,16 +155,10 @@ summary:focus-visible {
   }
 
   .settings-drawer-content {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-content: start;
+    display: flex;
+    flex-direction: column;
     gap: 16px;
     padding-inline: 32px;
-  }
-
-  .settings-drawer-content > p,
-  .settings-drawer-content > button {
-    grid-column: 1 / -1;
   }
 }
 
@@ -492,17 +486,6 @@ summary:focus-visible {
 .dashboard-request-card select:focus {
   border-color: #0056D2;
   outline-color: rgb(0 86 210 / 35%);
-}
-
-.passenger-dashboard .dashboard-sheet > button:not(.dashboard-history),
-.rider-dashboard .dashboard-sheet > button:not(.dashboard-history) {
-  background: #FFE21A;
-  color: #1E1E1E;
-}
-
-.passenger-dashboard .dashboard-sheet > button:not(.dashboard-history):hover,
-.rider-dashboard .dashboard-sheet > button:not(.dashboard-history):hover {
-  background: #FFEA55;
 }
 
 .dashboard-shell button:focus-visible,

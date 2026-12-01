@@ -33,12 +33,14 @@ Route::middleware(['throttle:60,1'])->group(function () {
 
 Route::middleware(['throttle:30,1'])->get('/trip-share/{token}', [TripController::class, 'publicShare']);
 Route::get('/images/avatars/{filename}', [AccountAvatarController::class, 'show'])
+    ->where('filename', '[A-Za-z0-9._-]+')
+    ->middleware('throttle:60,1')
     ->name('profile.avatar');
 
 // Protected Routes (Login required)
 Route::middleware(['auth:sanctum', 'admin.active'])->group(function () {
     Route::post('/auth/logout', function (Request $request) {
-        $request->user()->currentAccessToken()->delete();
+        $request->user()->currentAccessToken()?->delete();
         return response()->json(['message' => 'Signed out successfully.']);
     });
     Route::get('/user', function (Request $request) {
@@ -95,6 +97,7 @@ Route::middleware(['auth:sanctum', 'admin.active'])->group(function () {
     Route::post('/trips', [TripController::class, 'requestRide']);
     Route::post('/trips/{trip}/cancel', [TripController::class, 'cancel']);
     Route::post('/trips/{trip}/accept', [TripController::class, 'accept']);
+    Route::post('/trips/{trip}/decline', [TripController::class, 'decline']);
     Route::post('/trips/{trip}/status', [TripController::class, 'updateStatus']);
     Route::post('/trips/{trip}/payment/collect', [TripController::class, 'collectCashPayment']);
     Route::post('/trips/{trip}/rating', [TripRatingController::class, 'store'])->middleware('throttle:10,1');
@@ -120,4 +123,6 @@ Route::middleware(['auth:sanctum', 'admin.active'])->group(function () {
 });
 
 Route::get('/images/profiles/{filename}', [RiderProfileController::class, 'showImage'])
+    ->where('filename', '[A-Za-z0-9._-]+')
+    ->middleware('throttle:60,1')
     ->name('profile.image');

@@ -246,7 +246,7 @@ class TripEstimateTest extends TestCase
             ->whereKey($staleLocation->id)
             ->update(['updated_at' => now()->subMinutes(10)]);
 
-        $this->actingAs($passenger)
+        $response = $this->actingAs($passenger)
             ->postJson('/api/trips', [
                 'pickup_lat' => 5.1,
                 'pickup_lng' => -1.2,
@@ -256,15 +256,15 @@ class TripEstimateTest extends TestCase
             ])
             ->assertCreated();
 
+        $tripId = $response->json('id');
+        $this->assertSame($nearbyRider->id, \App\Models\Trip::findOrFail($tripId)->dispatch_rider_id);
+
         Queue::assertPushed(DispatchRideJob::class);
         $dispatch = Queue::pushed(DispatchRideJob::class)->first();
-        $this->assertSame(
-            [$nearbyRider->id, $fartherRider->id],
-            array_slice($dispatch->riderIds, 0, 2),
-        );
+        $this->assertSame([$fartherRider->id], array_slice($dispatch->riderIds, 0, 1));
         $this->assertEqualsCanonicalizing(
             [$staleRider->id, $locationlessRider->id],
-            array_slice($dispatch->riderIds, 2),
+            array_slice($dispatch->riderIds, 1),
         );
     }
 
