@@ -29,6 +29,7 @@ const echo = new Echo({
       const token = localStorage.getItem('auth_token');
       return {
         Accept: 'application/json',
+        'Bypass-Tunnel-Reminder': 'true',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       };
     },
