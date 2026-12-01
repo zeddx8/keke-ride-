@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Geolocation, type Position } from '@capacitor/geolocation';
 
 export const useLocation = (watch = false) => {
   const [location, setLocation] = useState<Position | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const hasLocationRef = useRef(false);
 
   const ensurePermission = useCallback(async () => {
       const permission = await Geolocation.checkPermissions();
@@ -17,14 +18,25 @@ export const useLocation = (watch = false) => {
 
   const readCurrentLocation = useCallback(async () => {
     await ensurePermission();
-    return Geolocation.getCurrentPosition({
+    try {
+      return await Geolocation.getCurrentPosition({
         enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 30000,
       });
+    } catch {
+      return await Geolocation.getCurrentPosition({
+        enableHighAccuracy: false,
+        timeout: 15000,
+        maximumAge: 60000,
+      });
+    }
   }, [ensurePermission]);
 
   const getCurrentLocation = useCallback(async () => {
     try {
       const position = await readCurrentLocation();
+      hasLocationRef.current = true;
       setLocation(position);
       setError(null);
       return position;
@@ -40,6 +52,7 @@ export const useLocation = (watch = false) => {
     void readCurrentLocation()
       .then((position) => {
         if (!isCancelled) {
+          hasLocationRef.current = true;
           setLocation(position);
           setError(null);
         }
@@ -66,13 +79,16 @@ export const useLocation = (watch = false) => {
         await ensurePermission();
 
         const id = await Geolocation.watchPosition(
-          { enableHighAccuracy: true },
+          { enableHighAccuracy: true, timeout: 25000, maximumAge: 15000 },
           (position, watchError) => {
             if (watchError) {
-              setError(watchError.message || 'Failed to track your location');
+              if (!hasLocationRef.current) {
+                setError(watchError.message || 'Failed to track your location');
+              }
               return;
             }
             if (position) {
+              hasLocationRef.current = true;
               setLocation(position);
               setError(null);
             }

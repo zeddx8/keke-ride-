@@ -18,6 +18,10 @@ return [
         'key' => env('POSTMARK_API_KEY'),
     ],
 
+    'google_maps' => [
+        'key' => env('GOOGLE_MAPS_API_KEY'),
+    ],
+
     'place_search' => [
         'url' => env('PLACE_SEARCH_URL', 'https://nominatim.openstreetmap.org/search'),
         'user_agent' => env('PLACE_SEARCH_USER_AGENT', 'KekeRide/1.0'),

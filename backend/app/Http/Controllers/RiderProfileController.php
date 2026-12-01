@@ -30,7 +30,7 @@ class RiderProfileController extends Controller
 
         // Process License Image: read, convert to JPEG (strips EXIF automatically), and save to local (private) disk
         $licenseFile = $request->file('license_image');
-        $licenseImg = $manager->read($licenseFile->getRealPath());
+        $licenseImg = $manager->read($licenseFile->getRealPath())->scaleDown(width: 1600);
         $licenseName = Str::random(40).'.jpg';
         $licensePath = 'profiles/'.$licenseName;
         if (! Storage::disk('local')->put($licensePath, $licenseImg->toJpeg(80)->toString())) {
@@ -39,7 +39,7 @@ class RiderProfileController extends Controller
 
         // Process Ghana Card Image
         $cardFile = $request->file('ghana_card_image');
-        $cardImg = $manager->read($cardFile->getRealPath());
+        $cardImg = $manager->read($cardFile->getRealPath())->scaleDown(width: 1600);
         $cardName = Str::random(40).'.jpg';
         $cardPath = 'profiles/'.$cardName;
         if (! Storage::disk('local')->put($cardPath, $cardImg->toJpeg(80)->toString())) {
