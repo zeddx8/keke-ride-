@@ -721,7 +721,18 @@ const PassengerHome = () => {
             <div className="w-12 h-1.5 rounded-full bg-slate-300 hover:bg-amber-400 transition-colors" />
           </div>
 
-          {locationError && <p className="text-xs text-red-500 mb-2">{locationError}</p>}
+          {locationError && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-600">
+              <span>{locationError}</span>
+              <button
+                type="button"
+                onClick={() => void getCurrentLocation()}
+                className="shrink-0 font-bold underline text-red-700"
+              >
+                Retry GPS
+              </button>
+            </div>
+          )}
 
           {!activeTrip && !isSearching && (
             <div className="mb-4 grid grid-cols-2 rounded-xl bg-slate-100 p-1">

@@ -7,13 +7,22 @@ export const useLocation = (watch = false) => {
   const hasLocationRef = useRef(false);
 
   const ensurePermission = useCallback(async () => {
-      const permission = await Geolocation.checkPermissions();
-      if (permission.location !== 'granted') {
+    const permission = await Geolocation.checkPermissions();
+    const granted = permission.location === 'granted' || permission.coarseLocation === 'granted';
+    if (!granted) {
+      try {
         const requested = await Geolocation.requestPermissions();
-        if (requested.location !== 'granted') {
+        const afterRequest = requested.location === 'granted' || requested.coarseLocation === 'granted';
+        if (!afterRequest) {
           throw new Error('Location permission is required.');
         }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!msg.toLowerCase().includes('not implemented')) {
+          throw err;
+        }
       }
+    }
   }, []);
 
   const readCurrentLocation = useCallback(async () => {
@@ -21,14 +30,14 @@ export const useLocation = (watch = false) => {
     try {
       return await Geolocation.getCurrentPosition({
         enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 30000,
+        timeout: 20000,
+        maximumAge: 60000,
       });
     } catch {
       return await Geolocation.getCurrentPosition({
         enableHighAccuracy: false,
-        timeout: 15000,
-        maximumAge: 60000,
+        timeout: 30000,
+        maximumAge: 300000,
       });
     }
   }, [ensurePermission]);
