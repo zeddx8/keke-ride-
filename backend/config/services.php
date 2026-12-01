@@ -44,6 +44,8 @@ return [
         'connect_timeout_seconds' => (int) env('HUBTEL_SMS_CONNECT_TIMEOUT_SECONDS', 5),
     ],
 
+    'otp_test_code' => env('OTP_TEST_CODE'),
+
     'resend' => [
         'key' => env('RESEND_API_KEY'),
     ],

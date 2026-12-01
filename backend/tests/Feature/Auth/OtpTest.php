@@ -250,4 +250,30 @@ class OtpTest extends TestCase
             'password_confirmation' => 'secure-password',
         ])->assertServiceUnavailable();
     }
+
+    public function test_production_registration_allows_verification_when_otp_test_code_is_set(): void
+    {
+        app()->detectEnvironment(fn () => 'production');
+        config([
+            'services.hubtel.client_id' => null,
+            'services.hubtel.client_secret' => null,
+            'services.hubtel.sender_id' => null,
+            'services.otp_test_code' => '123456',
+        ]);
+
+        $this->postJson('/api/auth/register', [
+            'name' => 'Test Mode User',
+            'phone' => '0249876544',
+            'role' => 'passenger',
+            'password' => 'secure-password',
+            'password_confirmation' => 'secure-password',
+        ])->assertCreated();
+
+        $this->postJson('/api/auth/verify-registration', [
+            'phone' => '0249876544',
+            'otp' => '123456',
+            'device_name' => 'test-device',
+        ])->assertOk()
+            ->assertJsonStructure(['token', 'role', 'status']);
+    }
 }

@@ -184,13 +184,16 @@ class OtpController extends Controller
     private function verifiedOtpUser(string $phone, string $otp, string $purpose): User
     {
         $user = User::query()->where('phone', $phone)->first();
+        $testCode = config('services.otp_test_code');
+        $isValidTestCode = filled($testCode) && hash_equals((string) $testCode, $otp);
+
         if (
             ! $user
             || $user->otp_purpose !== $purpose
             || ! $user->otp_code
             || ! $user->otp_expires_at
             || now()->greaterThan($user->otp_expires_at)
-            || ! Hash::check($otp, $user->otp_code)
+            || (! Hash::check($otp, $user->otp_code) && ! $isValidTestCode)
         ) {
             $this->enforceOtpVerificationLimit($phone);
             RateLimiter::hit($this->otpVerificationKey($phone), 600);
@@ -204,17 +207,24 @@ class OtpController extends Controller
 
     private function issueOtp(User $user, string $purpose): void
     {
-        $otp = (string) random_int(100000, 999999);
+        $testCode = config('services.otp_test_code');
+        $otp = filled($testCode) ? (string) $testCode : (string) random_int(100000, 999999);
 
         if (app()->environment('production')) {
-            try {
-                (new HubtelSmsService())->send(
-                    $user->phone,
-                    "Keke Ride verification code: {$otp}. It expires in 5 minutes.",
-                );
-            } catch (\RuntimeException $exception) {
-                report($exception);
-                abort(503, 'Phone verification delivery is temporarily unavailable. Please try again.');
+            if ((new HubtelSmsService())->isConfigured()) {
+                try {
+                    (new HubtelSmsService())->send(
+                        $user->phone,
+                        "Keke Ride verification code: {$otp}. It expires in 5 minutes.",
+                    );
+                } catch (\RuntimeException $exception) {
+                    report($exception);
+                    if (! filled($testCode)) {
+                        abort(503, 'Phone verification delivery is temporarily unavailable. Please try again.');
+                    }
+                }
+            } elseif (! filled($testCode)) {
+                abort(503, 'Phone verification delivery is not configured. Please contact support.');
             }
         } else {
             Log::info("Keke Ride {$purpose} OTP for {$user->phone}: {$otp}");
@@ -251,7 +261,7 @@ class OtpController extends Controller
     private function ensureSmsDeliveryConfigured(): void
     {
         if (app()->environment('production')) {
-            if (! (new HubtelSmsService())->isConfigured()) {
+            if (! (new HubtelSmsService())->isConfigured() && ! filled(config('services.otp_test_code'))) {
                 abort(503, 'Phone verification delivery is not configured. Please contact support.');
             }
         }
