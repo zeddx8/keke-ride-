@@ -215,12 +215,30 @@ class AccountSettingsController extends Controller
             'message' => ['required', 'string', 'max:2000'],
         ]);
 
+        $user = $request->user();
+
         DB::table('support_messages')->insert([
-            'user_id' => $request->user()->id,
+            'user_id' => $user->id,
             ...$validated,
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+
+        if (str_contains(strtolower($validated['subject']), 'lost')) {
+            $latestTripId = Trip::query()
+                ->where(fn ($query) => $query->where('passenger_id', $user->id)->orWhere('rider_id', $user->id))
+                ->latest('id')
+                ->value('id');
+
+            TripIncident::create([
+                'trip_id' => $latestTripId,
+                'created_by' => $user->id,
+                'category' => 'lost_item',
+                'summary' => Str::limit('Lost item: '.$validated['message'], 160),
+                'reporter_message' => $validated['message'],
+                'status' => 'open',
+            ]);
+        }
 
         return response()->json(['message' => 'Support request submitted.']);
     }
@@ -260,6 +278,12 @@ class AccountSettingsController extends Controller
     public function exportPersonalData(Request $request)
     {
         $user = $request->user()->load(['riderProfile', 'savedPlaces']);
+        $trips = Trip::query()
+            ->where(fn ($query) => $query->where('passenger_id', $user->id)->orWhere('rider_id', $user->id))
+            ->latest('id')
+            ->limit(100)
+            ->get(['id', 'service_type', 'status', 'pickup_location', 'destination_location', 'estimated_fare', 'payment_method', 'created_at']);
+
         $export = [
             'exported_at' => now()->toIso8601String(),
             'account' => [
@@ -276,7 +300,8 @@ class AccountSettingsController extends Controller
                 'vehicle_model' => $user->riderProfile->vehicle_model,
                 'vehicle_color' => $user->riderProfile->vehicle_color,
             ] : null,
-            'saved_places' => $user->savedPlaces->map(fn ($place) => $place->only(['name', 'label'])),
+            'saved_places' => $user->savedPlaces->map(fn ($place) => $place->only(['name', 'label', 'latitude', 'longitude'])),
+            'ride_history' => $trips,
         ];
 
         return response()->json($export);
@@ -334,7 +359,7 @@ class AccountSettingsController extends Controller
 
         return [
             'push_notifications_enabled' => (bool) $user->push_notifications_enabled,
-            'preferred_language' => $user->preferred_language,
+            'preferred_language' => $user->preferred_language ?: 'en',
             'shift_started_at' => $user->shift_started_at?->toIso8601String(),
             'shift_seconds_total' => $user->shift_seconds_total,
             'shift_break_started_at' => $user->shift_break_started_at?->toIso8601String(),

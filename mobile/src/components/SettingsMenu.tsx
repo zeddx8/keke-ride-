@@ -2,11 +2,22 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { Geolocation } from '@capacitor/geolocation';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import apiClient from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import AccountAvatar from './AccountAvatar';
 
 export type { PassengerPanel };
+
+interface SavedPlaceItem {
+  id: number;
+  name: string;
+  label: string;
+  latitude?: number;
+  longitude?: number;
+}
 
 interface SettingsMenuProps {
   role: 'passenger' | 'rider';
@@ -14,6 +25,7 @@ interface SettingsMenuProps {
   externalOpen?: boolean;
   externalPanel?: PassengerPanel | null;
   onExternalHandled?: () => void;
+  onSelectPlace?: (place: { id: number; name: string; label: string; latitude: number; longitude: number }) => void;
   triggerClassName?: string;
 }
 
@@ -115,13 +127,16 @@ const SettingsMenu = ({
   externalOpen = false,
   externalPanel = null,
   onExternalHandled,
+  onSelectPlace,
   triggerClassName,
 }: SettingsMenuProps) => {
   const { logout, user, updateAvatar } = useAuth();
   const [open, setOpen] = useState(false);
   const [passengerPanel, setPassengerPanel] = useState<PassengerPanel>('menu');
   const [riderPanel, setRiderPanel] = useState<RiderPanel>('menu');
-  const [favoritePlaces, setFavoritePlaces] = useState<Array<{ id: number; name: string; label: string }>>([]);
+  const [favoritePlaces, setFavoritePlaces] = useState<SavedPlaceItem[]>([]);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [walletAmount, setWalletAmount] = useState('');
   const [recentTrips, setRecentTrips] = useState<RecentTripItem[]>([]);
@@ -391,11 +406,12 @@ const SettingsMenu = ({
       window.history.pushState({ kekePanel: panel }, '', window.location.pathname);
     }
     setPassengerPanel(panel);
+    setIsEditingProfile(false);
     setMessage('');
     setError('');
     if (panel === 'favorites') {
       try {
-        const { data } = await apiClient.get<{ saved_places: Array<{ id: number; name: string; label: string }> }>('/passenger/saved-places');
+        const { data } = await apiClient.get<{ saved_places: SavedPlaceItem[] }>('/passenger/saved-places');
         setFavoritePlaces(data.saved_places);
       } catch {
         setError('Could not load favorites.');
@@ -418,20 +434,43 @@ const SettingsMenu = ({
   const saveProfile = async () => {
     setError('');
     setMessage('');
+    const firstName = profile.first_name.trim();
+    const lastName = profile.last_name.trim();
+    const email = profile.email.trim();
+
+    if (!firstName) {
+      setError('First name is required.');
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError('Enter a valid email address.');
+      return;
+    }
+
+    setSavingProfile(true);
     try {
       // NOTE: Phone is not editable directly; only name & email are patched.
       const { data } = await apiClient.patch<{ settings: AccountSettings }>('/settings', {
-        first_name: profile.first_name.trim(),
-        last_name: profile.last_name.trim(),
-        email: profile.email.trim() || null,
+        first_name: firstName,
+        last_name: lastName || null,
+        email: email || null,
       });
       setSettings(data.settings);
+      setProfile((current) => ({
+        ...current,
+        first_name: data.settings.first_name || firstName,
+        last_name: data.settings.last_name || '',
+        email: data.settings.email || '',
+      }));
+      setIsEditingProfile(false);
       setMessage('Profile updated successfully.');
     } catch (requestError: unknown) {
       const response = axios.isAxiosError<{ message?: string }>(requestError)
         ? requestError.response?.data?.message
         : undefined;
       setError(response || 'Could not update profile.');
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -506,7 +545,7 @@ const SettingsMenu = ({
         coords = position.coords;
       }
 
-      const { data } = await apiClient.post<{ saved_place: { id: number; name: string; label: string } }>('/passenger/saved-places', {
+      const { data } = await apiClient.post<{ saved_place: SavedPlaceItem }>('/passenger/saved-places', {
         name: favoriteName.trim() || 'Custom',
         label,
         latitude: coords.latitude,
@@ -586,14 +625,38 @@ const SettingsMenu = ({
   })();
 
   const exportPersonalData = async () => {
+    setError('');
+    setMessage('');
     try {
       const { data } = await apiClient.get('/account/export');
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const jsonText = JSON.stringify(data, null, 2);
+      const fileName = `keke-ride-personal-data-${new Date().toISOString().slice(0, 10)}.json`;
+
+      if (Capacitor.isNativePlatform()) {
+        const result = await Filesystem.writeFile({
+          path: fileName,
+          data: jsonText,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8,
+        });
+        await Share.share({
+          title: 'Keke Ride Personal Data',
+          text: 'Your exported Keke Ride personal data (JSON)',
+          url: result.uri,
+          dialogTitle: 'Save or Share Personal Data',
+        });
+        setMessage('Personal data exported. Choose where to save or share the file.');
+        return;
+      }
+
+      const url = URL.createObjectURL(new Blob([jsonText], { type: 'application/json' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'keke-ride-personal-data.json';
+      link.download = fileName;
+      document.body.appendChild(link);
       link.click();
-      URL.revokeObjectURL(url);
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setMessage('Personal data downloaded.');
     } catch {
       setError('Could not export personal data.');
@@ -1017,18 +1080,50 @@ const SettingsMenu = ({
                   {passengerPanel === 'profile' && (
                     <div className="space-y-4">
                       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                        <div className="flex items-center gap-4 border-b border-slate-100 pb-4">
-                          <AccountAvatar
-                            name={displayName}
-                            phone={user?.phone || profile.phone}
-                            avatarUrl={user?.avatar_url}
-                            onChanged={(newUrl) => updateAvatar(newUrl)}
-                            passenger
-                          />
-                          <div>
-                            <p className="font-bold text-slate-900">{displayName}</p>
-                            <p className="text-xs text-slate-500">Tap avatar photo to update image</p>
+                        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                          <div className="flex items-center gap-4">
+                            <AccountAvatar
+                              name={displayName}
+                              phone={user?.phone || profile.phone}
+                              avatarUrl={user?.avatar_url}
+                              onChanged={(newUrl) => updateAvatar(newUrl)}
+                              passenger
+                            />
+                            <div>
+                              <p className="font-bold text-slate-900">{displayName}</p>
+                              <p className="text-xs text-slate-500">Tap avatar photo to update image</p>
+                            </div>
                           </div>
+                          {!isEditingProfile ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setError('');
+                                setMessage('');
+                                setIsEditingProfile(true);
+                              }}
+                              className="shrink-0 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                            >
+                              Edit
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsEditingProfile(false);
+                                setError('');
+                                setProfile({
+                                  first_name: settings.first_name || '',
+                                  last_name: settings.last_name || '',
+                                  phone: user?.phone || '',
+                                  email: settings.email || '',
+                                });
+                              }}
+                              className="shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+                            >
+                              Cancel
+                            </button>
+                          )}
                         </div>
 
                         <div className="grid grid-cols-2 gap-3">
@@ -1036,18 +1131,28 @@ const SettingsMenu = ({
                             First Name
                             <input
                               value={profile.first_name}
+                              readOnly={!isEditingProfile}
                               onChange={(e) => setProfile((current) => ({ ...current, first_name: e.target.value }))}
                               placeholder="First name"
-                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-amber-500"
+                              className={`mt-1 w-full rounded-xl border px-3 py-2.5 text-sm font-normal outline-none transition ${
+                                isEditingProfile
+                                  ? 'border-slate-300 bg-white text-slate-900 focus:border-emerald-600'
+                                  : 'border-slate-200 bg-slate-50 text-slate-700 cursor-default'
+                              }`}
                             />
                           </label>
                           <label className="block text-xs font-bold text-slate-700">
                             Last Name
                             <input
                               value={profile.last_name}
+                              readOnly={!isEditingProfile}
                               onChange={(e) => setProfile((current) => ({ ...current, last_name: e.target.value }))}
                               placeholder="Last name"
-                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-amber-500"
+                              className={`mt-1 w-full rounded-xl border px-3 py-2.5 text-sm font-normal outline-none transition ${
+                                isEditingProfile
+                                  ? 'border-slate-300 bg-white text-slate-900 focus:border-emerald-600'
+                                  : 'border-slate-200 bg-slate-50 text-slate-700 cursor-default'
+                              }`}
                             />
                           </label>
                         </div>
@@ -1073,19 +1178,27 @@ const SettingsMenu = ({
                           <input
                             type="email"
                             value={profile.email}
+                            readOnly={!isEditingProfile}
                             onChange={(e) => setProfile((current) => ({ ...current, email: e.target.value }))}
-                            placeholder="rider@example.com"
-                            className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-amber-500"
+                            placeholder="Not provided"
+                            className={`mt-1 w-full rounded-xl border px-3 py-2.5 text-sm font-normal outline-none transition ${
+                              isEditingProfile
+                                ? 'border-slate-300 bg-white text-slate-900 focus:border-emerald-600'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 cursor-default'
+                            }`}
                           />
                         </label>
 
-                        <button
-                          type="button"
-                          onClick={() => void saveProfile()}
-                          className="w-full rounded-xl bg-amber-400 py-3 text-sm font-bold text-slate-950 shadow transition hover:bg-amber-300 active:scale-98"
-                        >
-                          Save Profile Changes
-                        </button>
+                        {isEditingProfile && (
+                          <button
+                            type="button"
+                            onClick={() => void saveProfile()}
+                            disabled={savingProfile}
+                            className="w-full rounded-xl bg-emerald-700 py-3 text-sm font-bold text-white shadow transition hover:bg-emerald-600 active:scale-98 disabled:opacity-60"
+                          >
+                            {savingProfile ? 'Saving...' : 'Save Profile Changes'}
+                          </button>
+                        )}
                       </div>
 
                       {/* Danger Zone */}
@@ -1334,20 +1447,42 @@ const SettingsMenu = ({
                         ) : (
                           <div className="mt-3 space-y-2">
                             {favoritePlaces.map((place) => (
-                              <div key={place.id} className="flex items-center justify-between rounded-xl border border-slate-200 p-3">
-                                <div className="flex items-center gap-3">
-                                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-800 text-xs font-bold">
+                              <div key={place.id} className="flex items-center justify-between rounded-xl border border-slate-200 p-2.5 transition hover:border-emerald-300 hover:bg-emerald-50/40">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      onSelectPlace
+                                      && place.latitude !== undefined
+                                      && place.longitude !== undefined
+                                    ) {
+                                      onSelectPlace({
+                                        id: place.id,
+                                        name: place.name,
+                                        label: place.label,
+                                        latitude: Number(place.latitude),
+                                        longitude: Number(place.longitude),
+                                      });
+                                      closeAccount();
+                                    }
+                                  }}
+                                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                                >
+                                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-800 text-xs font-bold">
                                     {place.name.slice(0, 1)}
                                   </span>
-                                  <div>
+                                  <div className="min-w-0 flex-1">
                                     <p className="text-xs font-bold text-slate-900">{place.name}</p>
-                                    <p className="text-[11px] text-slate-500">{place.label}</p>
+                                    <p className="truncate text-[11px] text-slate-500">{place.label}</p>
+                                    {onSelectPlace && place.latitude !== undefined && (
+                                      <p className="text-[10px] font-semibold text-emerald-700">Tap to set as destination</p>
+                                    )}
                                   </div>
-                                </div>
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => void deleteFavoritePlace(place.id)}
-                                  className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
+                                  className="ml-2 shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50"
                                 >
                                   Remove
                                 </button>
@@ -1580,9 +1715,9 @@ const SettingsMenu = ({
                         <label className="block text-xs font-bold text-slate-700">
                           App Language
                           <select
-                            value={settings.preferred_language}
+                            value={settings.preferred_language || 'en'}
                             onChange={(e) => void saveSetting({ preferred_language: e.target.value })}
-                            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-amber-500"
+                            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-600"
                           >
                             <option value="en">English</option>
                             <option value="tw">Twi</option>

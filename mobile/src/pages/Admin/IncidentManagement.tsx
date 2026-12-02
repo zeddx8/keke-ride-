@@ -30,7 +30,7 @@ interface IncidentNote {
 
 interface TripIncident {
   id: number;
-  trip_id: number;
+  trip_id: number | null;
   category: IncidentCategory;
   summary: string;
   reporter_message: string | null;
@@ -382,7 +382,7 @@ const IncidentManagement = ({
               <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Trip #{incident.trip_id} · {incident.category.replace('_', ' ')}
+                    {incident.trip_id ? `Trip #${incident.trip_id}` : 'General Report'} · {incident.category.replace('_', ' ')}
                   </p>
                   <h3 className="mt-1 font-bold">{incident.summary}</h3>
                 </div>
@@ -407,14 +407,16 @@ const IncidentManagement = ({
                 </div>
               )}
 
-              <div className="incident-trip-context mb-4 rounded-xl p-3 text-sm">
-                <p className="font-semibold">
-                  {incident.trip?.pickup_location || incident.trip?.landmark_note || 'Pickup'} → {incident.trip?.destination_location || 'Destination'}
-                </p>
-                <p className="mt-1 text-xs text-slate-600">
-                  Trip status: {incident.trip?.status || 'unavailable'} · ₵{Number(incident.trip?.estimated_fare ?? 0).toFixed(2)}
-                </p>
-              </div>
+              {incident.trip && (
+                <div className="incident-trip-context mb-4 rounded-xl p-3 text-sm">
+                  <p className="font-semibold">
+                    {incident.trip.pickup_location || incident.trip.landmark_note || 'Pickup'} → {incident.trip.destination_location || 'Destination'}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Trip status: {incident.trip.status || 'unavailable'} · ₵{Number(incident.trip.estimated_fare ?? 0).toFixed(2)}
+                  </p>
+                </div>
+              )}
 
               {incident.status === 'open' && (
                 <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">

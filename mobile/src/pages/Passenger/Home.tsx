@@ -757,6 +757,13 @@ const PassengerHome = () => {
               setDrawerOpen(false);
               setDrawerPanel(null);
             }}
+            onSelectPlace={(place) => {
+              handlePlaceSelect({
+                label: place.label,
+                latitude: Number(place.latitude),
+                longitude: Number(place.longitude),
+              });
+            }}
             triggerClassName="settings-trigger flex h-11 w-11 items-center justify-center rounded-full bg-emerald-700 text-white shadow-lg shadow-emerald-950/25 transition hover:bg-emerald-600 active:scale-95"
           />
         </div>
@@ -840,8 +847,11 @@ const PassengerHome = () => {
                 onClick={() => openMapPicker('pickup')}
                 className="pointer-events-auto flex items-center gap-2.5 rounded-xl bg-white px-3 py-2 shadow-xl shadow-slate-900/15 border border-slate-100 active:scale-[0.98] transition"
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-700 text-white font-black text-sm">
-                  🙋
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-700 text-white">
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 21s-6-5.33-6-10a6 6 0 1112 0c0 4.67-6 10-6 10z" />
+                    <circle cx="12" cy="11" r="2.2" fill="currentColor" />
+                  </svg>
                 </span>
                 <div className="max-w-[165px] text-left">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Pick Up At</p>
@@ -1413,7 +1423,9 @@ const PassengerHome = () => {
                   className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
-                    🏠
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5.5v-6h-5v6H4a1 1 0 01-1-1v-9.5z" />
+                    </svg>
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-slate-900">Home</p>
@@ -1438,7 +1450,10 @@ const PassengerHome = () => {
                   className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
-                    💼
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="3" y="7" width="18" height="13" rx="2" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2" />
+                    </svg>
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-slate-900">Work</p>
@@ -1455,7 +1470,9 @@ const PassengerHome = () => {
                   className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
-                    💜
+                    <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                    </svg>
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-slate-900">Favorite Places</p>
@@ -1469,7 +1486,9 @@ const PassengerHome = () => {
                   className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
                 >
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-                    📍
+                    <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+                    </svg>
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-slate-900">Set Location On Map</p>
@@ -1491,7 +1510,9 @@ const PassengerHome = () => {
                     className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
                   >
                     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                      ★
+                      <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+                      </svg>
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-bold text-slate-900">{place.name}</p>
@@ -1549,8 +1570,10 @@ const PassengerHome = () => {
 
           <div className="border-t border-slate-100 bg-white px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-[0_-10px_30px_rgba(15,23,42,0.1)]">
             <div className="mb-4 flex items-start gap-3">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
-                📍
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+                </svg>
               </span>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
