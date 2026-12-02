@@ -6,9 +6,15 @@ import apiClient from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import AccountAvatar from './AccountAvatar';
 
+export type { PassengerPanel };
+
 interface SettingsMenuProps {
   role: 'passenger' | 'rider';
   standalone?: boolean;
+  externalOpen?: boolean;
+  externalPanel?: PassengerPanel | null;
+  onExternalHandled?: () => void;
+  triggerClassName?: string;
 }
 
 interface AccountSettings {
@@ -103,7 +109,14 @@ const documentExpiryWarning = (value: string) => {
   return '';
 };
 
-const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
+const SettingsMenu = ({
+  role,
+  standalone = false,
+  externalOpen = false,
+  externalPanel = null,
+  onExternalHandled,
+  triggerClassName,
+}: SettingsMenuProps) => {
   const { logout, user, updateAvatar } = useAuth();
   const [open, setOpen] = useState(false);
   const [passengerPanel, setPassengerPanel] = useState<PassengerPanel>('menu');
@@ -172,6 +185,58 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
     const interval = window.setInterval(() => setNowMs(Date.now()), 30000);
     return () => window.clearInterval(interval);
   }, [settings.shift_started_at, settings.shift_break_started_at]);
+
+  useEffect(() => {
+    if (!user?.id || role !== 'passenger') return;
+    apiClient
+      .get<{ settings: AccountSettings }>('/settings')
+      .then(({ data }) => {
+        setSettings(data.settings);
+        setProfile({
+          first_name: data.settings.first_name || '',
+          last_name: data.settings.last_name || '',
+          phone: user?.phone || '',
+          email: data.settings.email || '',
+        });
+      })
+      .catch(() => undefined);
+  }, [role, user?.id, user?.phone]);
+
+  useEffect(() => {
+    if (!externalOpen) return;
+    setOpen(true);
+    if (role === 'passenger' && externalPanel && externalPanel !== 'menu') {
+      void openPassengerPanel(externalPanel);
+    } else if (role === 'passenger') {
+      setPassengerPanel('menu');
+    }
+    onExternalHandled?.();
+  }, [externalOpen, externalPanel]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (standalone) return;
+      if (role === 'passenger' && passengerPanel !== 'menu') {
+        setPassengerPanel('menu');
+        setMessage('');
+        setError('');
+        return;
+      }
+      if (role === 'rider' && riderPanel !== 'menu') {
+        setRiderPanel('menu');
+        setMessage('');
+        setError('');
+        return;
+      }
+      if (open) {
+        setOpen(false);
+        setMessage('');
+        setError('');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [open, passengerPanel, riderPanel, role, standalone]);
 
   useEffect(() => {
     if (!open && !standalone) return;
@@ -322,6 +387,9 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
   };
 
   const openPassengerPanel = async (panel: PassengerPanel) => {
+    if (!standalone && panel !== 'menu' && passengerPanel === 'menu') {
+      window.history.pushState({ kekePanel: panel }, '', window.location.pathname);
+    }
     setPassengerPanel(panel);
     setMessage('');
     setError('');
@@ -590,13 +658,19 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
       {!standalone && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
-          className="settings-trigger flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-800 shadow-sm transition hover:bg-slate-50"
+          onClick={() => {
+            window.history.pushState({ kekeDrawer: true }, '', window.location.pathname);
+            setOpen(true);
+          }}
+          className={
+            triggerClassName ||
+            'settings-trigger flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-800 shadow-sm transition hover:bg-slate-50'
+          }
           aria-haspopup="dialog"
           aria-label="Open settings menu"
           title="Settings menu"
         >
-          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
             <path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round" />
           </svg>
         </button>
@@ -604,7 +678,11 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
 
       {(open || standalone) && createPortal(
         <div
-          className="settings-backdrop settings-account-page fixed inset-0 z-[3000] flex justify-center bg-slate-900/40 backdrop-blur-sm"
+          className={`settings-backdrop settings-account-page fixed inset-0 z-[5000] flex bg-slate-900/40 backdrop-blur-[2px] ${
+            role === 'passenger' && passengerPanel === 'menu' && !standalone
+              ? 'justify-start'
+              : 'justify-center'
+          }`}
           role="dialog"
           aria-modal="true"
           aria-label={`${role} settings menu`}
@@ -612,68 +690,117 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
             if (event.target === event.currentTarget) closeAccount();
           }}
         >
-          <aside className="settings-drawer w-full max-w-lg min-h-screen bg-slate-50 text-slate-900 flex flex-col shadow-2xl overflow-y-auto" role="document">
+          <aside
+            className={`settings-drawer min-h-screen bg-slate-50 text-slate-900 flex flex-col shadow-2xl overflow-y-auto transition-transform duration-200 ${
+              role === 'passenger' && passengerPanel === 'menu' && !standalone
+                ? 'w-[84%] max-w-[360px] bg-white'
+                : 'w-full max-w-lg'
+            }`}
+            role="document"
+          >
             {/* Top Navigation Header */}
-            <div className="settings-drawer-header sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white/95 backdrop-blur-md px-5 py-3.5 shadow-sm">
-              <div className="flex items-center gap-3">
-                {(role === 'passenger' ? passengerPanel !== 'menu' : riderPanel !== 'menu') ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (role === 'passenger') {
-                        setPassengerPanel('menu');
-                      } else {
-                        setRiderPanel('menu');
-                      }
-                      setMessage('');
-                      setError('');
-                      setSupportSubject('');
-                      setSupportMessage('');
-                    }}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-700 transition hover:bg-slate-200 active:scale-95"
-                    aria-label="Back to Menu"
-                    title="Back to Menu"
-                  >
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                    </svg>
-                  </button>
-                ) : (
+            {role === 'passenger' && passengerPanel === 'menu' ? (
+              <div className="bg-amber-400 px-5 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-5 text-slate-950 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3.5">
+                    <AccountAvatar
+                      name={displayName}
+                      phone={user?.phone || profile.phone}
+                      avatarUrl={user?.avatar_url}
+                      onChanged={(newUrl) => updateAvatar(newUrl)}
+                      passenger
+                    />
+                    <div>
+                      <h2 className="text-lg font-extrabold tracking-tight text-slate-950 leading-tight">
+                        {displayName}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('profile')}
+                        className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-slate-900/80 hover:text-slate-950 transition"
+                      >
+                        Edit Your Profile <span aria-hidden="true">›</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-2">
+                    <span className="text-[11px] font-bold text-slate-900/75">v1.3.1</span>
+                    <button
+                      type="button"
+                      onClick={closeAccount}
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20"
+                      aria-label="Close menu"
+                      title="Close menu"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="settings-drawer-header sticky top-0 z-20 flex items-center justify-between bg-amber-400 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-slate-950 shadow-sm">
+                <div className="flex items-center gap-3">
+                  {(role === 'passenger' ? passengerPanel !== 'menu' : riderPanel !== 'menu') ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (role === 'passenger') {
+                          setPassengerPanel('menu');
+                        } else {
+                          setRiderPanel('menu');
+                        }
+                        setMessage('');
+                        setError('');
+                        setSupportSubject('');
+                        setSupportMessage('');
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20 active:scale-95"
+                      aria-label="Back to Menu"
+                      title="Back to Menu"
+                    >
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                      </svg>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={closeAccount}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20 active:scale-95"
+                      aria-label="Close"
+                      title="Close"
+                    >
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
+                  <div>
+                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-900/75">
+                      {role === 'passenger' ? 'Keke Ride' : 'Driver Partner'}
+                    </p>
+                    <h2 className="text-lg font-extrabold text-slate-950 leading-tight">
+                      {role === 'passenger' ? panelTitles[passengerPanel] : riderPanelTitles[riderPanel]}
+                    </h2>
+                  </div>
+                </div>
+
+                {(role === 'passenger' ? passengerPanel !== 'menu' : riderPanel !== 'menu') && (
                   <button
                     type="button"
                     onClick={closeAccount}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-100 text-slate-700 transition hover:bg-slate-200 active:scale-95"
-                    aria-label="Close"
-                    title="Close"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 hover:bg-slate-950/20"
+                    aria-label="Close settings"
                   >
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                     </svg>
                   </button>
                 )}
-                <div>
-                  <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-700">
-                    {role === 'passenger' ? 'Passenger Portal' : 'Driver Partner'}
-                  </p>
-                  <h2 className="text-lg font-bold text-slate-900 leading-tight">
-                    {role === 'passenger' ? panelTitles[passengerPanel] : riderPanelTitles[riderPanel]}
-                  </h2>
-                </div>
               </div>
-
-              {(role === 'passenger' ? passengerPanel !== 'menu' : riderPanel !== 'menu') && (
-                <button
-                  type="button"
-                  onClick={closeAccount}
-                  className="rounded-lg p-1.5 text-slate-400 hover:text-slate-700"
-                  aria-label="Close settings"
-                >
-                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              )}
-            </div>
+            )}
 
             {/* Notification Toasts */}
             <div className="px-5 pt-3">
@@ -705,338 +832,184 @@ const SettingsMenu = ({ role, standalone = false }: SettingsMenuProps) => {
             <div className="settings-drawer-content flex-1 space-y-4 p-5 pt-1">
               {role === 'passenger' ? (
                 <>
-                  {/* PASSENGER MAIN DASHBOARD VIEW */}
+                  {/* PASSENGER MAIN DRAWER MENU */}
                   {passengerPanel === 'menu' && (
-                    <div className="space-y-4">
-                      {/* Hero Profile Card */}
-                      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3.5">
-                            <AccountAvatar
-                              name={displayName}
-                              phone={user?.phone || profile.phone}
-                              avatarUrl={user?.avatar_url}
-                              onChanged={(newUrl) => updateAvatar(newUrl)}
-                              passenger
-                            />
-                            <div>
-                              <h3 className="font-bold text-slate-900 text-base leading-tight">{displayName}</h3>
-                              <div className="mt-1 flex items-center gap-1.5">
-                                <span className="font-mono text-xs text-slate-500">{user?.phone || profile.phone}</span>
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 border border-emerald-200">
-                                  ✓ Verified
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('profile')}
-                            className="rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
-                          >
-                            Edit
-                          </button>
-                        </div>
+                    <div className="divide-y divide-slate-100 bg-white">
+                      <button
+                        type="button"
+                        onClick={closeAccount}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M3 13l2-5a2 2 0 011.9-1.3h10.2a2 2 0 011.9 1.3l2 5M5 13v5a1 1 0 001 1h1a1 1 0 001-1v-1h8v1a1 1 0 001 1h1a1 1 0 001-1v-5M7.5 16h.01M16.5 16h.01" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Let&apos;s ride</span>
+                      </button>
 
-                        {/* Quick Wallet Summary Card */}
-                        <div className="mt-4 rounded-xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-800 p-4 text-white shadow-md">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">Keke Wallet Balance</p>
-                              <p className="mt-1 text-2xl font-black tracking-tight">₵{Number(settings.wallet_balance || 0).toFixed(2)}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void openPassengerPanel('wallet')}
-                              className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 shadow transition hover:bg-amber-300 active:scale-95"
-                            >
-                              + Top Up
-                            </button>
-                          </div>
-                          <div className="mt-3 flex items-center justify-between border-t border-slate-800/80 pt-2.5 text-xs text-slate-300">
-                            <span className="flex items-center gap-1.5">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                              Payment: <strong className="capitalize text-white">{settings.payment_method === 'mobile_money' ? 'MoMo' : settings.payment_method}</strong>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void openPassengerPanel('payment')}
-                              className="text-amber-300 hover:underline"
-                            >
-                              Change →
-                            </button>
-                          </div>
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('history')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="9" />
+                            <polyline points="12 7 12 12 15.5 14" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">My Rides</span>
+                      </button>
 
-                      {/* SECTION 1: Rides & Payments */}
-                      <div>
-                        <p className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Rides & Payments</p>
-                        <div className="mt-2 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('wallet')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-900 font-bold group-hover:bg-amber-200 transition">
-                                ₵
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Wallet & Top Up</p>
-                                <p className="text-xs text-slate-500">₵{Number(settings.wallet_balance || 0).toFixed(2)} · Instant top-up & transactions</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('wallet')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 font-bold">
+                          ₵
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Wallet</span>
+                        <span className="text-sm font-extrabold text-slate-900">
+                          GHS{Number(settings.wallet_balance || 0).toFixed(2)}
+                        </span>
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('payment')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <rect x="2" y="5" width="20" height="14" rx="2" />
-                                  <line x1="2" y1="10" x2="22" y2="10" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Payment Method</p>
-                                <p className="text-xs text-slate-500">Default: <span className="capitalize font-semibold text-slate-700">{settings.payment_method === 'mobile_money' ? 'Mobile Money' : settings.payment_method}</span></p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('deliveries')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50/80 text-amber-700">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Delivery Summary</span>
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('history')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <circle cx="12" cy="12" r="10" />
-                                  <polyline points="12 6 12 12 16 14" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Ride History</p>
-                                <p className="text-xs text-slate-500">Past trips, routes and receipts</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('favorites')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-500">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Favorite</span>
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('favorites')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Saved Places</p>
-                                <p className="text-xs text-slate-500">Home, Work and frequent destinations</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('payment')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <rect x="2" y="5" width="20" height="14" rx="2" />
+                            <line x1="2" y1="10" x2="22" y2="10" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Payment Method</span>
+                        <span className="text-xs font-semibold capitalize text-slate-500">
+                          {settings.payment_method === 'mobile_money' ? 'MoMo' : settings.payment_method}
+                        </span>
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('deliveries')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Package Deliveries</p>
-                                <p className="text-xs text-slate-500">Send packages with trusted keke riders</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('safety')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Safety Center</span>
+                      </button>
 
-                      {/* SECTION 2: Safety & Ride Preferences */}
-                      <div>
-                        <p className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Safety & Preferences</p>
-                        <div className="mt-2 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('safety')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Safety Center</p>
-                                <p className="text-xs text-slate-500">
-                                  {trustedContact.name ? `Trusted contact: ${trustedContact.name}` : 'Set trusted contacts & trip privacy'}
-                                </p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('preferences')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Ride Preferences</span>
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('preferences')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Ride Preferences</p>
-                                <p className="text-xs text-slate-500">Quiet ride, luggage, receipts & booking mode</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('lost')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-yellow-50 text-yellow-700">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Report Lost Item</span>
+                      </button>
 
-                      {/* SECTION 3: Account & App Settings */}
-                      <div>
-                        <p className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Account & App</p>
-                        <div className="mt-2 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('profile')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Personal Profile</p>
-                                <p className="text-xs text-slate-500">Name, email & verified mobile number</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('app_settings')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">App Settings</span>
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('app_settings')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">App Settings</p>
-                                <p className="text-xs text-slate-500">Notifications, language ({settings.preferred_language.toUpperCase()}) & data</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('help')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-green-50 text-green-600">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">Help</span>
+                      </button>
 
-                      {/* SECTION 4: Support & Info */}
-                      <div>
-                        <p className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Support & Info</p>
-                        <div className="mt-2 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('help')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Help & Support</p>
-                                <p className="text-xs text-slate-500">Trip assistance & in-app support tickets</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() => void openPassengerPanel('about')}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-500">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-slate-900">About Us</span>
+                      </button>
 
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('lost')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">Report Lost Item</p>
-                                <p className="text-xs text-slate-500">File a report for items left in a tricycle</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => void openPassengerPanel('about')}
-                            className="group flex w-full items-center justify-between p-3.5 text-left transition hover:bg-slate-50"
-                          >
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 group-hover:bg-slate-200 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                              </span>
-                              <div>
-                                <p className="text-sm font-bold text-slate-900">About Keke Ride</p>
-                                <p className="text-xs text-slate-500">Version 1.3.1 · Terms & Privacy</p>
-                              </div>
-                            </div>
-                            <span className="text-slate-400 group-hover:text-slate-700 transition">›</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Sign Out Action */}
-                      <div className="pt-2">
-                        <button
-                          type="button"
-                          onClick={() => void logout()}
-                          className="flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white py-3.5 text-sm font-bold text-red-600 shadow-sm transition hover:bg-red-50 hover:border-red-200 active:scale-98"
-                        >
+                      <button
+                        type="button"
+                        onClick={() => void logout()}
+                        className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-red-50/70"
+                      >
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                           </svg>
-                          Sign out of Keke Ride
-                        </button>
-                      </div>
+                        </span>
+                        <span className="flex-1 text-sm font-semibold text-red-600">Logout</span>
+                      </button>
                     </div>
                   )}
 

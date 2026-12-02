@@ -6,8 +6,7 @@ import { useLocation } from '../../hooks/useLocation';
 import apiClient from '../../api/client';
 import echo from '../../api/echo';
 import ReportTripIssue from '../../components/ReportTripIssue';
-import AccountAvatar from '../../components/AccountAvatar';
-import SettingsMenu from '../../components/SettingsMenu';
+import SettingsMenu, { type PassengerPanel } from '../../components/SettingsMenu';
 import TripSafety from '../../components/TripSafety';
 import { LocationDisclosureModal } from '../../components/LocationDisclosureModal';
 import { useToast } from '../../context/ToastContext';
@@ -132,8 +131,12 @@ const PAYMENT_LABELS: Record<'cash' | 'wallet' | 'mobile_money', string> = {
 };
 
 const PassengerHome = () => {
-  const { user, updateAvatar } = useAuth();
+  const { user } = useAuth();
   const toast = useToast();
+  const [navScreen, setNavScreen] = useState<'map' | 'select_routes' | 'pick_on_map'>('map');
+  const [pickTarget, setPickTarget] = useState<'pickup' | 'destination'>('destination');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerPanel, setDrawerPanel] = useState<PassengerPanel | null>(null);
   const [sheetSnap, setSheetSnap] = useState<'collapsed' | 'medium' | 'expanded'>('medium');
   const [serviceMode, setServiceMode] = useState<'ride' | 'delivery'>('ride');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'wallet' | 'mobile_money'>('cash');
@@ -144,12 +147,20 @@ const PassengerHome = () => {
   const [searchingTripId, setSearchingTripId] = useState<number | null>(null);
   const searchingTripIdRef = useRef<number | null>(null);
   const lastPlaceQueryRef = useRef<string>('');
+  const destinationInputRef = useRef<HTMLInputElement>(null);
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
   const [activeTrip, setActiveTrip] = useState<AcceptedTrip | null>(null);
   const { location, error: locationError, getCurrentLocation } = useLocation(!!activeTrip);
   const [savedPlaces, setSavedPlaces] = useState<Array<{ id: number; name: string; label: string; latitude: number; longitude: number }>>([]);
   const [tripRoute, setTripRoute] = useState<TripRoute | null>(null);
   const [riderLocation, setRiderLocation] = useState<RiderLocation | null>(null);
+  const [customPickup, setCustomPickup] = useState<Coordinates | null>(null);
+  const [pickupLabel, setPickupLabel] = useState('Current GPS Location');
+  const [isResolvingPickup, setIsResolvingPickup] = useState(false);
+  const [mapPickerCenter, setMapPickerCenter] = useState<Coordinates | null>(null);
+  const [mapPickerLabel, setMapPickerLabel] = useState('Move map to select location');
+  const [isResolvingMapPicker, setIsResolvingMapPicker] = useState(false);
+  const [mapFlyTo, setMapFlyTo] = useState<Coordinates | null>(null);
   const [destination, setDestination] = useState<Coordinates | null>(null);
   const [destinationName, setDestinationName] = useState('');
   const [destinationSearch, setDestinationSearch] = useState('');
@@ -171,7 +182,7 @@ const PassengerHome = () => {
   
   const defaultLat = location?.coords.latitude ?? 5.1053;
   const defaultLng = location?.coords.longitude ?? -1.2466;
-  const pickup = { lat: defaultLat, lng: defaultLng };
+  const pickup = customPickup ?? { lat: defaultLat, lng: defaultLng };
   const estimateKey = destination ? getEstimateKey(pickup, destination, serviceMode) : null;
   const estimate = estimateKey && estimateState?.key === estimateKey ? estimateState.data : null;
   const currentEstimateError = estimateKey && estimateError?.key === estimateKey
@@ -182,6 +193,51 @@ const PassengerHome = () => {
   useEffect(() => {
     searchingTripIdRef.current = searchingTripId;
   }, [searchingTripId]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setNavScreen((current) => {
+        if (current === 'pick_on_map') return 'select_routes';
+        if (current === 'select_routes') return 'map';
+        return current;
+      });
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (navScreen === 'select_routes') {
+      const timer = window.setTimeout(() => {
+        destinationInputRef.current?.focus();
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [navScreen]);
+
+  const resolveAddressLabel = (coords: Coordinates, fallback: string, onResolved: (label: string) => void) => {
+    if (typeof window !== 'undefined' && window.google?.maps?.Geocoder) {
+      const geocoder = new window.google.maps.Geocoder();
+      geocoder.geocode({ location: coords }, (results, status) => {
+        if (status === 'OK' && results && results[0]?.formatted_address) {
+          onResolved(results[0].formatted_address);
+        } else {
+          onResolved(fallback);
+        }
+      });
+      return;
+    }
+    onResolved(fallback);
+  };
+
+  useEffect(() => {
+    if (!location || customPickup) return;
+    resolveAddressLabel(
+      { lat: location.coords.latitude, lng: location.coords.longitude },
+      'Current GPS Location',
+      (label) => setPickupLabel(label),
+    );
+  }, [location, customPickup]);
 
   useEffect(() => {
     apiClient.get<{
@@ -505,6 +561,26 @@ const PassengerHome = () => {
     return () => controller.abort();
   }, [activeTrip, defaultLat, defaultLng, destination, estimateAttempt, estimateKey, pickup.lat, pickup.lng, serviceMode]);
 
+  const openSelectRoutes = () => {
+    window.history.pushState({ kekeNav: 'select_routes' }, '', window.location.pathname);
+    setNavScreen('select_routes');
+  };
+
+  const openMapPicker = (target: 'pickup' | 'destination') => {
+    setPickTarget(target);
+    const initialCenter = target === 'pickup' ? pickup : (destination ?? pickup);
+    setMapPickerCenter(initialCenter);
+    setMapPickerLabel(target === 'pickup' ? pickupLabel : (destinationName || 'Move map to select location'));
+    window.history.pushState({ kekeNav: 'pick_on_map' }, '', window.location.pathname);
+    setNavScreen('pick_on_map');
+  };
+
+  const handleRecenterMap = () => {
+    setCustomPickup(null);
+    void getCurrentLocation();
+    setMapFlyTo({ lat: defaultLat, lng: defaultLng });
+  };
+
   const handleDestinationSelect = (coordinates: Coordinates) => {
     setDestination(coordinates);
     setDestinationName('');
@@ -513,17 +589,21 @@ const PassengerHome = () => {
     setPlaceSearchError(null);
     setIsSearchingPlaces(false);
     setRequestError(null);
+    setMapFlyTo(coordinates);
   };
 
   const handlePlaceSelect = (place: PlaceResult) => {
     lastPlaceQueryRef.current = place.label;
-    setDestination({ lat: place.latitude, lng: place.longitude });
+    const coords = { lat: place.latitude, lng: place.longitude };
+    setDestination(coords);
     setDestinationName(place.label);
     setDestinationSearch(place.label);
     setPlaceResults([]);
     setPlaceSearchError(null);
     setIsSearchingPlaces(false);
     setRequestError(null);
+    setMapFlyTo(coords);
+    setNavScreen('map');
   };
 
   const handleRequestRide = async () => {
@@ -568,7 +648,7 @@ const PassengerHome = () => {
       const tripEstimate = estimate;
       const tripDestinationLabel = destinationName.trim() || 'Map pin destination';
       const tripPickup = { ...pickup };
-      const tripPickupLabel = location ? 'Current GPS Location' : 'Cape Coast (Web Fallback)';
+      const tripPickupLabel = pickupLabel || (location ? 'Current GPS Location' : 'Cape Coast (Web Fallback)');
       const response = await apiClient.post<{
         id: number;
         status: string;
@@ -659,441 +739,852 @@ const PassengerHome = () => {
     ? tripRoute.routeGeometry
     : estimate?.route_geometry;
 
+  const homePlace = savedPlaces.find((p) => p.name.toLowerCase() === 'home');
+  const workPlace = savedPlaces.find((p) => p.name.toLowerCase() === 'work');
+
   return (
-    <div className="dashboard-shell passenger-dashboard relative h-screen w-full flex flex-col">
+    <div className="dashboard-shell passenger-dashboard relative h-screen w-full flex flex-col overflow-hidden">
       <LocationDisclosureModal onConsent={() => void getCurrentLocation()} />
-      <div className="absolute top-0 w-full z-[1000] p-4 pt-[calc(env(safe-area-inset-top)+1rem)] bg-gradient-to-b from-white/95 to-transparent pointer-events-none">
-        <div className="dashboard-topbar flex justify-between items-center bg-white/95 backdrop-blur-xl p-3 rounded-2xl shadow-lg shadow-slate-900/10 border border-white/80 pointer-events-auto">
-          <div className="flex items-center space-x-3">
-            <AccountAvatar
-              name={user?.name}
-              phone={user?.phone}
-              avatarUrl={user?.avatar_url}
-              onChanged={updateAvatar}
-              passenger
-            />
-            <div>
-              <p className="text-sm font-bold tracking-tight text-slate-900">Passenger</p>
-              <p className="text-xs text-gray-500">
-                {activeTrip ? 'Trip in progress' : isSearching ? 'Searching...' : 'Ready to ride'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <SettingsMenu role="passenger" />
-          </div>
+
+      {/* Top Floating Chrome (Slim, Video-Aligned) */}
+      <div className="absolute top-0 inset-x-0 z-[1000] flex items-center justify-between px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pointer-events-none">
+        <div className="pointer-events-auto">
+          <SettingsMenu
+            role="passenger"
+            externalOpen={drawerOpen}
+            externalPanel={drawerPanel}
+            onExternalHandled={() => {
+              setDrawerOpen(false);
+              setDrawerPanel(null);
+            }}
+            triggerClassName="settings-trigger flex h-11 w-11 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg shadow-slate-900/15 transition hover:bg-amber-300 active:scale-95"
+          />
         </div>
+
+        {!activeTrip && !isSearching ? (
+          <div className="pointer-events-auto flex items-center rounded-full bg-white p-1 shadow-lg shadow-slate-900/10 border border-slate-100">
+            <button
+              type="button"
+              onClick={() => setServiceMode('ride')}
+              className={`rounded-full px-5 py-1.5 text-sm font-bold transition ${
+                serviceMode === 'ride' ? 'bg-amber-400 text-slate-950 shadow-sm' : 'text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              Ride
+            </button>
+            <button
+              type="button"
+              onClick={() => setServiceMode('delivery')}
+              className={`rounded-full px-5 py-1.5 text-sm font-bold transition ${
+                serviceMode === 'delivery' ? 'bg-amber-400 text-slate-950 shadow-sm' : 'text-slate-700 hover:text-slate-950'
+              }`}
+            >
+              Delivery
+            </button>
+          </div>
+        ) : (
+          <div className="pointer-events-auto rounded-full bg-white/95 px-4 py-1.5 text-xs font-bold text-slate-900 shadow-md border border-slate-100">
+            {activeTrip ? 'Trip in progress' : 'Finding your Keke...'}
+          </div>
+        )}
+
+        <div className="w-11" aria-hidden="true" />
       </div>
 
-      <div className="flex-grow z-0">
+      {/* Full-Screen Map Layer */}
+      <div className="relative flex-grow z-0">
         <AppGoogleMap
-          center={{ lat: defaultLat, lng: defaultLng }}
+          center={pickup}
           zoom={16}
-          flyTo={destination}
+          flyTo={mapFlyTo}
           onMapClick={!activeTrip && !isSearching && !isRequesting ? handleDestinationSelect : undefined}
+          onDragStart={() => {
+            if (!activeTrip && !isSearching && !destination) {
+              setIsResolvingPickup(true);
+            }
+          }}
+          onIdle={(center) => {
+            if (!activeTrip && !isSearching && !destination) {
+              setCustomPickup(center);
+              resolveAddressLabel(center, `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`, (label) => {
+                setPickupLabel(label);
+                setIsResolvingPickup(false);
+              });
+            }
+          }}
           markers={[
-            { id: "user-pickup", position: { lat: defaultLat, lng: defaultLng }, title: "Your Location" },
-            ...(mapDestination ? [{ id: "destination", position: mapDestination, title: (activeTrip && tripRoute?.id === activeTrip.id ? tripRoute.destinationLabel : destinationName.trim()) || "Destination" }] : []),
-            ...(activeTrip && riderLocation?.trip_id === activeTrip.id ? [{ id: "rider", position: { lat: riderLocation.lat, lng: riderLocation.lng }, title: "Your Keke" }] : [])
+            { id: 'user-pickup', position: pickup, title: pickupLabel || 'Your Location' },
+            ...(mapDestination
+              ? [
+                  {
+                    id: 'destination',
+                    position: mapDestination,
+                    title: (activeTrip && tripRoute?.id === activeTrip.id ? tripRoute.destinationLabel : destinationName.trim()) || 'Destination',
+                  },
+                ]
+              : []),
+            ...(activeTrip && riderLocation?.trip_id === activeTrip.id
+              ? [{ id: 'rider', position: { lat: riderLocation.lat, lng: riderLocation.lng }, title: 'Your Keke' }]
+              : []),
           ]}
           routeCoordinates={routeCoordinates ? routeCoordinates.map(([lng, lat]) => [lat, lng] as [number, number]) : []}
           routeColor="#F59E0B"
         />
-      </div>
 
-      <div className="absolute bottom-0 w-full z-[1000] p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pointer-events-none transition-all duration-300 ease-out">
-        <div className={`dashboard-sheet bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl shadow-slate-900/20 border border-white/90 pointer-events-auto transition-all duration-300 flex flex-col ${
-          sheetSnap === 'collapsed'
-            ? 'max-h-[140px] p-4'
-            : sheetSnap === 'expanded'
-            ? 'max-h-[85vh] p-6'
-            : 'max-h-[58vh] p-6'
-        } overflow-y-auto`}>
-          {/* Draggable Drawer Handle & Snap Toggle */}
-          <div 
-            onClick={() => {
-              setSheetSnap(current => current === 'collapsed' ? 'medium' : current === 'medium' ? 'expanded' : 'collapsed');
-            }}
-            className="w-full flex justify-center py-1 mb-2 cursor-pointer touch-none"
-          >
-            <div className="w-12 h-1.5 rounded-full bg-slate-300 hover:bg-amber-400 transition-colors" />
-          </div>
-
-          {locationError && (
-            <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-600">
-              <span>{locationError}</span>
+        {/* Floating PICK UP AT Callout on Center Pin (Idle State) */}
+        {!activeTrip && !isSearching && !destination && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="-mt-16 flex flex-col items-center">
               <button
                 type="button"
-                onClick={() => void getCurrentLocation()}
-                className="shrink-0 font-bold underline text-red-700"
+                onClick={() => openMapPicker('pickup')}
+                className="pointer-events-auto flex items-center gap-2.5 rounded-xl bg-white px-3 py-2 shadow-xl shadow-slate-900/15 border border-slate-100 active:scale-[0.98] transition"
               >
-                Retry GPS
-              </button>
-            </div>
-          )}
-
-          {!activeTrip && !isSearching && (
-            <div className="mb-4 grid grid-cols-2 rounded-xl bg-slate-100 p-1">
-              <button type="button" onClick={() => setServiceMode('ride')} className={`rounded-lg py-2.5 text-sm font-bold transition ${serviceMode === 'ride' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}>Ride</button>
-              <button type="button" onClick={() => setServiceMode('delivery')} className={`rounded-lg py-2.5 text-sm font-bold transition ${serviceMode === 'delivery' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500'}`}>Delivery</button>
-            </div>
-          )}
-          
-          <h3 className="text-lg font-bold text-gray-900 mb-1">
-            {activeTrip
-              ? activeTrip.status === 'arrived'
-                ? 'Your driver has arrived'
-                : activeTrip.status === 'started'
-                  ? 'Trip in progress'
-                  : 'Driver Assigned'
-              : isSearching ? 'Finding your Keke...' : 'Where to?'}
-          </h3>
-          <p className="text-sm text-gray-500 mb-4">
-            {activeTrip
-              ? activeTrip.status === 'arrived'
-                ? 'Your Keke is waiting at the pickup point.'
-                : activeTrip.status === 'started'
-                  ? 'Your ride has started. Pay the fare in cash at your destination.'
-                  : 'Your Keke is en route.'
-              : isSearching ? 'Broadcasting to nearby drivers.' : 'Request a Keke to your current location'}
-          </p>
-
-          {/* Mobile Money Recipient Card */}
-          {activeTrip && (activeTrip.payment_method === 'mobile_money' || tripRoute?.paymentMethod === 'mobile_money') && (
-            <div className="mb-4 rounded-2xl bg-amber-500 border border-amber-600 p-4 text-slate-950 shadow-lg shadow-amber-500/20">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-950 text-amber-400 text-xs font-black">₵</span>
-                  <div>
-                    <p className="text-xs font-black uppercase tracking-wider text-slate-950">Mobile Money Payment</p>
-                    <p className="text-[11px] font-semibold text-slate-900/80">Send fare to driver partner</p>
-                  </div>
-                </div>
-                <span className="rounded-full bg-slate-950 px-2.5 py-0.5 text-[10px] font-black text-amber-400">MoMo Recipient</span>
-              </div>
-              <div className="mt-3 rounded-xl bg-slate-950/10 p-3 border border-slate-950/10 flex items-center justify-between">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-800">Driver Recipient Number</p>
-                  <p className="text-base font-black tracking-wider text-slate-950 font-mono">
-                    {activeTrip.rider_phone || 'Driver contact assigned upon arrival'}
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400 text-slate-950 font-black text-sm">
+                  🙋
+                </span>
+                <div className="max-w-[165px] text-left">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Pick Up At</p>
+                  <p className="truncate text-xs font-bold text-slate-900">
+                    {isResolvingPickup ? 'Fetching your location...' : pickupLabel}
                   </p>
-                  {activeTrip.rider_name && (
-                    <p className="text-[11px] font-medium text-slate-800">Account Name: {activeTrip.rider_name}</p>
-                  )}
                 </div>
-                {activeTrip.rider_phone && (
-                  <a
-                    href={`tel:${activeTrip.rider_phone}`}
-                    className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-black text-amber-400 shadow active:scale-95 transition-all"
-                  >
-                    Call / Dial
-                  </a>
-                )}
-              </div>
+                <span className="text-slate-400 text-sm font-bold">›</span>
+              </button>
+              <div className="h-5 w-1 rounded-full bg-amber-500 shadow" />
+              <div className="h-2.5 w-2.5 rounded-full bg-sky-500 ring-4 ring-sky-500/30" />
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Delivery Recipient Contact Card for Deliveries */}
-          {activeTrip && activeTrip.service_type === 'delivery' && activeTrip.recipient_phone && (
-            <div className="mb-4 rounded-2xl bg-slate-900 border border-slate-800 p-4 text-white shadow-lg">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-400 text-slate-950 text-xs font-black">📦</span>
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-amber-400">Delivery Recipient</p>
-                    <p className="text-sm font-black text-white">{activeTrip.recipient_name || 'Designated Receiver'}</p>
-                  </div>
-                </div>
-                <a
-                  href={`tel:${activeTrip.recipient_phone}`}
-                  className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-300"
+        {/* Floating Recenter GPS Button */}
+        {!activeTrip && !isSearching && (
+          <button
+            type="button"
+            onClick={handleRecenterMap}
+            aria-label="Recenter on my location"
+            title="Recenter on my location"
+            className="absolute right-4 bottom-[calc(env(safe-area-inset-bottom)+11.5rem)] z-[900] flex h-11 w-11 items-center justify-center rounded-full bg-white text-slate-800 shadow-lg shadow-slate-900/15 border border-slate-100 transition hover:bg-slate-50 active:scale-95"
+          >
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="3" />
+              <path strokeLinecap="round" d="M12 2v3m0 14v3m10-10h-3M5 12H2" />
+            </svg>
+          </button>
+        )}
+      </div>
+
+      {/* Bottom Sheet */}
+      <div className="absolute bottom-0 w-full z-[1000] pointer-events-none">
+        {!activeTrip && !isSearching && !destination ? (
+          /* Compact Home Sheet (Video-Aligned: Where to? + Saved Places) */
+          <div className="pointer-events-auto rounded-t-3xl bg-white px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-[0_-10px_30px_rgba(15,23,42,0.12)] border-t border-slate-100">
+            {locationError && (
+              <div className="mb-3 flex items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-xs text-red-600">
+                <span>{locationError}</span>
+                <button
+                  type="button"
+                  onClick={() => void getCurrentLocation()}
+                  className="shrink-0 font-bold underline text-red-700"
                 >
-                  Call Recipient
-                </a>
+                  Retry GPS
+                </button>
               </div>
-              <p className="mt-2 text-xs text-slate-300 font-mono">Phone: {activeTrip.recipient_phone}</p>
-            </div>
-          )}
+            )}
 
-          {/* Verification OTP Display for Passenger or Delivery PIN */}
-          {activeTrip && (
-            <div className="mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">
-                  {activeTrip.service_type === 'delivery' ? 'Delivery Handover PIN' : 'Ride PIN Code'}
+            <button
+              type="button"
+              onClick={openSelectRoutes}
+              className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3.5 text-left transition hover:bg-slate-100 active:scale-[0.99]"
+            >
+              <svg className="h-5 w-5 text-slate-700 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
+                <circle cx="11" cy="11" r="7" />
+                <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
+              </svg>
+              <span className="text-base font-bold text-slate-800">Where to?</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerPanel('favorites');
+                setDrawerOpen(true);
+              }}
+              className="mt-3 flex w-full items-center gap-3.5 rounded-2xl px-1 py-2 text-left transition hover:bg-slate-50"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-500">
+                <svg className="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                </svg>
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-slate-900">Saved Places</p>
+                <p className="truncate text-xs text-slate-500">
+                  {savedPlaces.length > 0
+                    ? `${savedPlaces.length} saved place${savedPlaces.length === 1 ? '' : 's'} · Tap to view`
+                    : 'Tap here to see saved places'}
                 </p>
-                <p className="text-xs text-amber-900/80 font-medium">
-                  {activeTrip.service_type === 'delivery'
-                    ? 'Give this code to recipient to confirm delivery completion:'
-                    : 'Give this 4-digit code to your driver upon pickup:'}
-                </p>
               </div>
-              <div className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-lg tracking-widest shadow-sm">
-                {activeTrip.delivery_pin || String(((activeTrip.id * 137 + 1000) % 9000) + 1000)}
-              </div>
-            </div>
-          )}
+              <span className="text-slate-400">›</span>
+            </button>
 
-          {activeTrip && user && (
-            <>
-              <TripSafety
-                userId={user.id}
-                tripId={activeTrip.id}
-                status={activeTrip.status}
-                pickup={tripRoute?.id === activeTrip.id ? tripRoute.pickup : pickup}
-                pickupLabel={tripRoute?.id === activeTrip.id ? tripRoute.pickupLabel : (location ? 'Current GPS Location' : 'Cape Coast')}
-                pickupNote={tripRoute?.id === activeTrip.id ? tripRoute.pickupNote : (pickupNote.trim() || null)}
-                destination={tripRoute?.id === activeTrip.id ? tripRoute.destination : (destination || pickup)}
-                destinationLabel={tripRoute?.id === activeTrip.id ? tripRoute.destinationLabel : (destinationName.trim() || 'Destination')}
-                estimatedFare={tripRoute?.id === activeTrip.id ? tripRoute.estimatedFare : (estimate?.estimated_fare ?? 0)}
-                paymentMethod={activeTrip.payment_method || paymentMethod}
-                passengerLocation={location ? { lat: location.coords.latitude, lng: location.coords.longitude } : null}
-                riderLocation={riderLocation?.trip_id === activeTrip.id ? { lat: riderLocation.lat, lng: riderLocation.lng } : null}
-              />
-              <ReportTripIssue tripId={activeTrip.id} />
-            </>
-          )}
-
-          {!activeTrip && !isSearching && (
-            <div className="mb-4 space-y-3">
-              {savedPlaces.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {savedPlaces.map((place) => (
-                    <button
-                      key={place.id}
-                      type="button"
-                      onClick={() => handlePlaceSelect({
-                        label: place.label,
-                        latitude: Number(place.latitude),
-                        longitude: Number(place.longitude),
-                      })}
-                      className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-                    >
-                      ★ {place.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <label className="block text-sm font-medium text-gray-700" htmlFor="destination-search">
-                Search for a destination
-              </label>
-              <input
-                id="destination-search"
-                type="text"
-                maxLength={120}
-                value={destinationSearch}
-                onChange={(event) => {
-                  setDestinationSearch(event.target.value);
-                  setDestination(null);
-                  setDestinationName('');
-                  setPlaceResults([]);
-                  setPlaceSearchError(null);
-                  setIsSearchingPlaces(false);
-                  setRequestError(null);
+            {restoreError && (
+              <p className="mt-2 text-xs text-red-600" role="alert">{restoreError}</p>
+            )}
+            {searchNotice && <p className="mt-2 text-xs text-slate-600">{searchNotice}</p>}
+          </div>
+        ) : (
+          /* Expanded Sheet when Destination Selected OR Active/Searching Trip */
+          <div className="p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+            <div
+              className={`dashboard-sheet bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl shadow-slate-900/20 border border-white/90 pointer-events-auto transition-all duration-300 flex flex-col ${
+                sheetSnap === 'collapsed'
+                  ? 'max-h-[140px] p-4'
+                  : sheetSnap === 'expanded'
+                  ? 'max-h-[85vh] p-6'
+                  : 'max-h-[62vh] p-5'
+              } overflow-y-auto`}
+            >
+              {/* Draggable Drawer Handle & Snap Toggle */}
+              <div
+                onClick={() => {
+                  setSheetSnap((current) => (current === 'collapsed' ? 'medium' : current === 'medium' ? 'expanded' : 'collapsed'));
                 }}
-                placeholder="Search an address or place"
-                autoComplete="off"
-                className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm focus:border-brand focus:outline-none"
-              />
-              {isSearchingPlaces && <p className="text-xs text-gray-500">Searching places...</p>}
-              {placeSearchError && <p className="text-xs text-red-600" role="alert">{placeSearchError}</p>}
-              {placeResults.length > 0 && (
-                <ul className="max-h-40 overflow-y-auto rounded-xl border border-gray-200 divide-y divide-gray-100">
-                  {placeResults.map((place) => (
-                    <li key={`${place.latitude}-${place.longitude}-${place.label}`}>
-                      <button
-                        type="button"
-                        onClick={() => handlePlaceSelect(place)}
-                        className="w-full px-3 py-2 text-left text-sm text-gray-700 hover:bg-amber-50"
-                      >
-                        {place.label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p className="text-xs text-gray-500">
-                {destination
-                  ? `${destinationName || 'Map pin destination'} selected and pinned on map.`
-                  : 'Type a destination above to automatically locate and pin it on the map.'}
-              </p>
-              <label className="block text-sm font-medium text-gray-700" htmlFor="pickup-note">
-                Pickup instructions <span className="font-normal text-gray-500">(optional)</span>
-                <input
-                  id="pickup-note"
-                  type="text"
-                  maxLength={255}
-                  value={pickupNote}
-                  onChange={(event) => setPickupNote(event.target.value)}
-                  placeholder="e.g. Wait by the pharmacy entrance"
-                  className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-3 text-sm focus:border-brand focus:outline-none"
-                />
-              </label>
+                className="w-full flex justify-center py-1 mb-2 cursor-pointer touch-none"
+              >
+                <div className="w-12 h-1.5 rounded-full bg-slate-300 hover:bg-amber-400 transition-colors" />
+              </div>
 
-              {/* Delivery Specific Package & Recipient Fields */}
-              {serviceMode === 'delivery' && (
-                <div className="space-y-3 pt-2 border-t border-slate-100">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                      Package Category
-                    </label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(['food', 'groceries', 'documents', 'electronics', 'other'] as const).map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setPackageCategory(cat)}
-                          className={`py-2 px-2.5 rounded-xl text-xs font-bold capitalize transition-all border ${
-                            packageCategory === cat
-                              ? 'bg-amber-400 border-amber-500 text-slate-950 shadow-sm'
-                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          {cat}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Package Item Description
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={packageDescription}
-                      onChange={(e) => setPackageDescription(e.target.value)}
-                      placeholder="e.g. 2 boxes of medicines, parcel in black bag"
-                      className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:border-brand focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Recipient Name
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={80}
-                        value={recipientName}
-                        onChange={(e) => setRecipientName(e.target.value)}
-                        placeholder="Receiver's name"
-                        className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:border-brand focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Recipient Phone
-                      </label>
-                      <input
-                        type="tel"
-                        maxLength={20}
-                        value={recipientPhone}
-                        onChange={(e) => setRecipientPhone(e.target.value)}
-                        placeholder="e.g. 0551234567"
-                        className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:border-brand focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Delivery Instructions for Driver
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={160}
-                      value={deliveryInstructions}
-                      onChange={(e) => setDeliveryInstructions(e.target.value)}
-                      placeholder="e.g. Call recipient upon arrival, leave with security"
-                      className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:border-brand focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-              {isEstimating && <p className="text-sm text-gray-500">Calculating estimate...</p>}
-              {currentEstimateError && (
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-sm text-red-600">{currentEstimateError}</p>
+              {locationError && (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-red-50 px-3 py-1.5 text-xs text-red-600">
+                  <span>{locationError}</span>
                   <button
                     type="button"
-                    onClick={() => setEstimateAttempt((attempt) => attempt + 1)}
-                    className="shrink-0 text-sm font-semibold text-amber-700 underline"
+                    onClick={() => void getCurrentLocation()}
+                    className="shrink-0 font-bold underline text-red-700"
                   >
-                    Retry
+                    Retry GPS
                   </button>
                 </div>
               )}
-              {estimate && (
-                <div className="rounded-xl bg-amber-50 p-3 text-sm text-gray-700">
-                  <p className="font-semibold">
-                    Approx. {estimate.estimated_distance_km.toFixed(2)} km · estimated fare ₵{estimate.estimated_fare.toFixed(2)}
-                  </p>
-                  <p className="mt-1 text-xs text-gray-600">About {estimate.duration_minutes.toFixed(0)} minutes by road</p>
-                  <p className="mt-1 text-xs text-gray-500">{estimate.estimate_note}</p>
-                  <p className="mt-1 text-xs text-gray-600">
-                    Payment method: <strong>{PAYMENT_LABELS[paymentMethod]}</strong>
+
+              <div className="flex items-start justify-between gap-2 mb-2">
+                <div>
+                  <h3 className="text-lg font-bold text-gray-900">
+                    {activeTrip
+                      ? activeTrip.status === 'arrived'
+                        ? 'Your driver has arrived'
+                        : activeTrip.status === 'started'
+                          ? 'Trip in progress'
+                          : 'Driver Assigned'
+                      : isSearching
+                        ? 'Finding your Keke...'
+                        : serviceMode === 'delivery'
+                          ? 'Confirm Delivery Route'
+                          : 'Confirm Your Ride'}
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    {activeTrip
+                      ? activeTrip.status === 'arrived'
+                        ? 'Your Keke is waiting at the pickup point.'
+                        : activeTrip.status === 'started'
+                          ? 'Your ride has started. Pay the fare at your destination.'
+                          : 'Your Keke is en route.'
+                      : isSearching
+                        ? 'Broadcasting to nearby drivers.'
+                        : `${pickupLabel} → ${destinationName || 'Map pin destination'}`}
                   </p>
                 </div>
+                {!activeTrip && !isSearching && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={openSelectRoutes}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDestination(null);
+                        setDestinationName('');
+                        setDestinationSearch('');
+                      }}
+                      className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-500 hover:bg-slate-50"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Mobile Money Recipient Card */}
+              {activeTrip && (activeTrip.payment_method === 'mobile_money' || tripRoute?.paymentMethod === 'mobile_money') && (
+                <div className="mb-4 rounded-2xl bg-amber-500 border border-amber-600 p-4 text-slate-950 shadow-lg shadow-amber-500/20">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-950 text-amber-400 text-xs font-black">₵</span>
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-wider text-slate-950">Mobile Money Payment</p>
+                        <p className="text-[11px] font-semibold text-slate-900/80">Send fare to driver partner</p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-slate-950 px-2.5 py-0.5 text-[10px] font-black text-amber-400">MoMo Recipient</span>
+                  </div>
+                  <div className="mt-3 rounded-xl bg-slate-950/10 p-3 border border-slate-950/10 flex items-center justify-between">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-800">Driver Recipient Number</p>
+                      <p className="text-base font-black tracking-wider text-slate-950 font-mono">
+                        {activeTrip.rider_phone || 'Driver contact assigned upon arrival'}
+                      </p>
+                      {activeTrip.rider_name && (
+                        <p className="text-[11px] font-medium text-slate-800">Account Name: {activeTrip.rider_name}</p>
+                      )}
+                    </div>
+                    {activeTrip.rider_phone && (
+                      <a
+                        href={`tel:${activeTrip.rider_phone}`}
+                        className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-black text-amber-400 shadow active:scale-95 transition-all"
+                      >
+                        Call / Dial
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Delivery Recipient Contact Card for Deliveries */}
+              {activeTrip && activeTrip.service_type === 'delivery' && activeTrip.recipient_phone && (
+                <div className="mb-4 rounded-2xl bg-slate-900 border border-slate-800 p-4 text-white shadow-lg">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-400 text-slate-950 text-xs font-black">📦</span>
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wider text-amber-400">Delivery Recipient</p>
+                        <p className="text-sm font-black text-white">{activeTrip.recipient_name || 'Designated Receiver'}</p>
+                      </div>
+                    </div>
+                    <a
+                      href={`tel:${activeTrip.recipient_phone}`}
+                      className="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-300"
+                    >
+                      Call Recipient
+                    </a>
+                  </div>
+                  <p className="mt-2 text-xs text-slate-300 font-mono">Phone: {activeTrip.recipient_phone}</p>
+                </div>
+              )}
+
+              {/* Verification OTP Display for Passenger or Delivery PIN */}
+              {activeTrip && (
+                <div className="mb-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 flex items-center justify-between">
+                  <div>
+                    <p className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">
+                      {activeTrip.service_type === 'delivery' ? 'Delivery Handover PIN' : 'Ride PIN Code'}
+                    </p>
+                    <p className="text-xs text-amber-900/80 font-medium">
+                      {activeTrip.service_type === 'delivery'
+                        ? 'Give this code to recipient to confirm delivery completion:'
+                        : 'Give this 4-digit code to your driver upon pickup:'}
+                    </p>
+                  </div>
+                  <div className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-lg tracking-widest shadow-sm">
+                    {activeTrip.delivery_pin || String(((activeTrip.id * 137 + 1000) % 9000) + 1000)}
+                  </div>
+                </div>
+              )}
+
+              {activeTrip && user && (
+                <>
+                  <TripSafety
+                    userId={user.id}
+                    tripId={activeTrip.id}
+                    status={activeTrip.status}
+                    pickup={tripRoute?.id === activeTrip.id ? tripRoute.pickup : pickup}
+                    pickupLabel={tripRoute?.id === activeTrip.id ? tripRoute.pickupLabel : pickupLabel}
+                    pickupNote={tripRoute?.id === activeTrip.id ? tripRoute.pickupNote : (pickupNote.trim() || null)}
+                    destination={tripRoute?.id === activeTrip.id ? tripRoute.destination : (destination || pickup)}
+                    destinationLabel={tripRoute?.id === activeTrip.id ? tripRoute.destinationLabel : (destinationName.trim() || 'Destination')}
+                    estimatedFare={tripRoute?.id === activeTrip.id ? tripRoute.estimatedFare : (estimate?.estimated_fare ?? 0)}
+                    paymentMethod={activeTrip.payment_method || paymentMethod}
+                    passengerLocation={location ? { lat: location.coords.latitude, lng: location.coords.longitude } : null}
+                    riderLocation={riderLocation?.trip_id === activeTrip.id ? { lat: riderLocation.lat, lng: riderLocation.lng } : null}
+                  />
+                  <ReportTripIssue tripId={activeTrip.id} />
+                </>
+              )}
+
+              {!activeTrip && !isSearching && (
+                <div className="mb-4 space-y-3">
+                  <label className="block text-sm font-medium text-gray-700" htmlFor="pickup-note">
+                    Pickup instructions <span className="font-normal text-gray-500">(optional)</span>
+                    <input
+                      id="pickup-note"
+                      type="text"
+                      maxLength={255}
+                      value={pickupNote}
+                      onChange={(event) => setPickupNote(event.target.value)}
+                      placeholder="e.g. Wait by the pharmacy entrance"
+                      className="mt-1.5 w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:border-brand focus:outline-none"
+                    />
+                  </label>
+
+                  {/* Delivery Specific Package & Recipient Fields */}
+                  {serviceMode === 'delivery' && (
+                    <div className="space-y-3 pt-2 border-t border-slate-100">
+                      <div>
+                        <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                          Package Category
+                        </label>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(['food', 'groceries', 'documents', 'electronics', 'other'] as const).map((cat) => (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setPackageCategory(cat)}
+                              className={`py-2 px-2.5 rounded-xl text-xs font-bold capitalize transition-all border ${
+                                packageCategory === cat
+                                  ? 'bg-amber-400 border-amber-500 text-slate-950 shadow-sm'
+                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              {cat}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Package Item Description
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={packageDescription}
+                          onChange={(e) => setPackageDescription(e.target.value)}
+                          placeholder="e.g. 2 boxes of medicines, parcel in black bag"
+                          className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:border-brand focus:outline-none"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Recipient Name
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={recipientName}
+                            onChange={(e) => setRecipientName(e.target.value)}
+                            placeholder="Receiver's name"
+                            className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:border-brand focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Recipient Phone
+                          </label>
+                          <input
+                            type="tel"
+                            maxLength={20}
+                            value={recipientPhone}
+                            onChange={(e) => setRecipientPhone(e.target.value)}
+                            placeholder="e.g. 0551234567"
+                            className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:border-brand focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Delivery Instructions for Driver
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={160}
+                          value={deliveryInstructions}
+                          onChange={(e) => setDeliveryInstructions(e.target.value)}
+                          placeholder="e.g. Call recipient upon arrival, leave with security"
+                          className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:border-brand focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {isEstimating && <p className="text-sm text-gray-500">Calculating estimate...</p>}
+                  {currentEstimateError && (
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-sm text-red-600">{currentEstimateError}</p>
+                      <button
+                        type="button"
+                        onClick={() => setEstimateAttempt((attempt) => attempt + 1)}
+                        className="shrink-0 text-sm font-semibold text-amber-700 underline"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
+                  {estimate && (
+                    <div className="rounded-xl bg-amber-50 p-3 text-sm text-gray-700">
+                      <p className="font-semibold">
+                        Approx. {estimate.estimated_distance_km.toFixed(2)} km · estimated fare ₵{estimate.estimated_fare.toFixed(2)}
+                      </p>
+                      <p className="mt-1 text-xs text-gray-600">About {estimate.duration_minutes.toFixed(0)} minutes by road</p>
+                      <p className="mt-1 text-xs text-gray-500">{estimate.estimate_note}</p>
+                      <p className="mt-1 text-xs text-gray-600">
+                        Payment method: <strong>{PAYMENT_LABELS[paymentMethod]}</strong>
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {requestError && (
+                <p className="mb-3 text-sm text-red-600" role="alert">
+                  {requestError}
+                </p>
+              )}
+              {restoreError && (
+                <p className="mb-3 text-sm text-red-600" role="alert">{restoreError}</p>
+              )}
+              {searchNotice && <p className="mb-3 text-sm text-gray-600">{searchNotice}</p>}
+
+              <button
+                onClick={handleRequestRide}
+                disabled={isRequesting || isSearching || !!activeTrip || !destination || isEstimating || (!estimate && !currentEstimateError)}
+                className="w-full bg-brand text-slate-950 font-bold py-4 rounded-xl shadow-md shadow-amber-500/20 hover:bg-amber-400 active:scale-[0.99] transition-all disabled:opacity-70 flex justify-center items-center"
+              >
+                {isRequesting ? (
+                  <div className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></div>
+                ) : activeTrip ? (
+                  serviceMode === 'delivery' ? 'Delivery In Progress' : 'Trip Active'
+                ) : isSearching ? (
+                  serviceMode === 'delivery' ? 'Finding Delivery Driver...' : 'Searching...'
+                ) : isEstimating ? (
+                  'Calculating fare...'
+                ) : currentEstimateError ? (
+                  'Retry fare estimate'
+                ) : (
+                  serviceMode === 'delivery' ? 'Review delivery details' : 'Review ride details'
+                )}
+              </button>
+
+              {!activeTrip && !isSearching && (
+                <p className="mt-2 text-center text-xs text-gray-500">
+                  You can cancel while searching, before a rider accepts. After acceptance, cancellation is not available in the app.
+                </p>
+              )}
+              {isSearching && (
+                <>
+                  <p className="mt-2 text-xs text-gray-500">
+                    Cancellation is available while we search, until a rider accepts your request.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCancelRide}
+                    disabled={isCancelling}
+                    className="mt-3 w-full rounded-xl border border-gray-200 py-3 text-sm font-semibold text-gray-700 disabled:opacity-60"
+                  >
+                    {isCancelling ? 'Cancelling...' : 'Cancel ride request'}
+                  </button>
+                </>
               )}
             </div>
-          )}
-
-          {requestError && (
-            <p className="mb-3 text-sm text-red-600" role="alert">
-              {requestError}
-            </p>
-          )}
-          {restoreError && (
-            <p className="mb-3 text-sm text-red-600" role="alert">{restoreError}</p>
-          )}
-          {searchNotice && <p className="mb-3 text-sm text-gray-600">{searchNotice}</p>}
-          
-          <button
-            onClick={handleRequestRide}
-            disabled={isRequesting || isSearching || !!activeTrip || !destination || isEstimating || (!estimate && !currentEstimateError)}
-            className="w-full bg-brand text-slate-950 font-bold py-4 rounded-xl shadow-md shadow-amber-500/20 hover:bg-amber-400 active:scale-[0.99] transition-all disabled:opacity-70 flex justify-center items-center"
-          >
-            {isRequesting ? (
-              <div className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></div>
-            ) : activeTrip ? (
-              serviceMode === 'delivery' ? 'Delivery In Progress' : 'Trip Active'
-            ) : isSearching ? (
-              serviceMode === 'delivery' ? 'Finding Delivery Driver...' : 'Searching...'
-            ) : !destination ? (
-              'Choose drop-off location on map'
-            ) : isEstimating ? (
-              'Calculating fare...'
-            ) : currentEstimateError ? (
-              'Retry fare estimate'
-            ) : (
-              serviceMode === 'delivery' ? 'Review delivery details' : 'Review ride details'
-            )}
-          </button>
-          {!activeTrip && !isSearching && (
-            <p className="mt-2 text-center text-xs text-gray-500">
-              You can cancel while searching, before a rider accepts. After acceptance, cancellation is not available in the app.
-            </p>
-          )}
-          {isSearching && (
-            <>
-              <p className="mt-2 text-xs text-gray-500">
-                Cancellation is available while we search, until a rider accepts your request.
-              </p>
-              <button
-                type="button"
-                onClick={handleCancelRide}
-                disabled={isCancelling}
-                className="mt-3 w-full rounded-xl border border-gray-200 py-3 text-sm font-semibold text-gray-700 disabled:opacity-60"
-              >
-                {isCancelling ? 'Cancelling...' : 'Cancel ride request'}
-              </button>
-            </>
-          )}
-        </div>
+          </div>
+        )}
       </div>
+
+      {/* Dedicated Select Routes Screen */}
+      {navScreen === 'select_routes' && (
+        <div className="fixed inset-0 z-[2000] flex flex-col bg-white">
+          <div className="flex items-center gap-3 bg-amber-400 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-slate-950 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setNavScreen('map')}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20"
+              aria-label="Back to map"
+            >
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <h2 className="text-lg font-extrabold">Select Routes</h2>
+          </div>
+
+          <div className="p-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-md shadow-slate-900/5">
+              <div className="flex items-center gap-3 pb-2.5 border-b border-slate-100">
+                <span className="h-3.5 w-3.5 shrink-0 rounded-full border-4 border-rose-500 bg-white" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">From</p>
+                  <p className="truncate text-sm font-semibold text-slate-900">{pickupLabel}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openMapPicker('pickup')}
+                  className="shrink-0 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200"
+                >
+                  Map
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3 pt-2.5">
+                <span className="h-3.5 w-3.5 shrink-0 rounded-full border-4 border-emerald-500 bg-white" />
+                <div className="min-w-0 flex-1">
+                  <label htmlFor="select-route-destination" className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    To
+                  </label>
+                  <input
+                    id="select-route-destination"
+                    ref={destinationInputRef}
+                    type="text"
+                    maxLength={120}
+                    value={destinationSearch}
+                    onChange={(event) => {
+                      setDestinationSearch(event.target.value);
+                      setPlaceResults([]);
+                      setPlaceSearchError(null);
+                      setIsSearchingPlaces(false);
+                    }}
+                    placeholder="Enter Destination"
+                    autoComplete="off"
+                    className="w-full bg-transparent text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  />
+                </div>
+                {destinationSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDestinationSearch('');
+                      setPlaceResults([]);
+                    }}
+                    className="text-xs font-bold text-slate-400 hover:text-slate-700"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-4 pb-6">
+            {destinationSearch.trim().length > 0 ? (
+              <div className="space-y-1">
+                {isSearchingPlaces && <p className="px-2 py-3 text-sm text-slate-500">Searching places...</p>}
+                {placeSearchError && <p className="px-2 py-3 text-sm text-red-600" role="alert">{placeSearchError}</p>}
+                {placeResults.map((place) => (
+                  <button
+                    key={`${place.latitude}-${place.longitude}-${place.label}`}
+                    type="button"
+                    onClick={() => handlePlaceSelect(place)}
+                    className="flex w-full items-center gap-3.5 border-b border-slate-100 py-3.5 text-left transition hover:bg-slate-50"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                      <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+                      </svg>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-slate-900">{place.label}</p>
+                      <p className="truncate text-xs text-slate-500">Tap to set destination</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (homePlace) {
+                      handlePlaceSelect({
+                        label: homePlace.label,
+                        latitude: Number(homePlace.latitude),
+                        longitude: Number(homePlace.longitude),
+                      });
+                    } else {
+                      setDrawerPanel('favorites');
+                      setDrawerOpen(true);
+                    }
+                  }}
+                  className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                    🏠
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-slate-900">Home</p>
+                    <p className="truncate text-xs text-slate-500">{homePlace ? homePlace.label : 'Add Home'}</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (workPlace) {
+                      handlePlaceSelect({
+                        label: workPlace.label,
+                        latitude: Number(workPlace.latitude),
+                        longitude: Number(workPlace.longitude),
+                      });
+                    } else {
+                      setDrawerPanel('favorites');
+                      setDrawerOpen(true);
+                    }
+                  }}
+                  className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-orange-600">
+                    💼
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-slate-900">Work</p>
+                    <p className="truncate text-xs text-slate-500">{workPlace ? workPlace.label : 'Add Work'}</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerPanel('favorites');
+                    setDrawerOpen(true);
+                  }}
+                  className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-600">
+                    💜
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-slate-900">Favorite Places</p>
+                    <p className="text-xs text-slate-500">Tap Here to Select</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openMapPicker('destination')}
+                  className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                    📍
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-slate-900">Set Location On Map</p>
+                    <p className="text-xs text-slate-500">Tap Here to Select</p>
+                  </div>
+                </button>
+
+                {savedPlaces.map((place) => (
+                  <button
+                    key={place.id}
+                    type="button"
+                    onClick={() =>
+                      handlePlaceSelect({
+                        label: place.label,
+                        latitude: Number(place.latitude),
+                        longitude: Number(place.longitude),
+                      })
+                    }
+                    className="flex w-full items-center gap-3.5 py-3.5 text-left transition hover:bg-slate-50"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                      ★
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-slate-900">{place.name}</p>
+                      <p className="truncate text-xs text-slate-500">{place.label}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Dedicated Set Location On Map Screen */}
+      {navScreen === 'pick_on_map' && (
+        <div className="fixed inset-0 z-[2500] flex flex-col bg-white">
+          <div className="flex items-center gap-3 bg-amber-400 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-slate-950 shadow-sm">
+            <button
+              type="button"
+              onClick={() => setNavScreen('select_routes')}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20"
+              aria-label="Back"
+            >
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <h2 className="text-lg font-extrabold">
+              {pickTarget === 'pickup' ? 'Set Pickup On Map' : 'Set Location On Map'}
+            </h2>
+          </div>
+
+          <div className="relative flex-1">
+            <AppGoogleMap
+              center={mapPickerCenter ?? pickup}
+              zoom={16}
+              onDragStart={() => setIsResolvingMapPicker(true)}
+              onIdle={(center) => {
+                setMapPickerCenter(center);
+                resolveAddressLabel(center, `${center.lat.toFixed(4)}, ${center.lng.toFixed(4)}`, (label) => {
+                  setMapPickerLabel(label);
+                  setIsResolvingMapPicker(false);
+                });
+              }}
+            />
+
+            {/* Fixed Center Pin */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="-mt-6 flex flex-col items-center">
+                <div className="h-4 w-4 rounded-full bg-sky-600 ring-4 ring-white shadow-md" />
+                <div className="h-4 w-0.5 bg-slate-900" />
+              </div>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 bg-white px-5 pt-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] shadow-[0_-10px_30px_rgba(15,23,42,0.1)]">
+            <div className="mb-4 flex items-start gap-3">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                📍
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  {pickTarget === 'pickup' ? 'Selected Pickup' : 'Selected Destination'}
+                </p>
+                <p className="text-sm font-bold text-slate-900">
+                  {isResolvingMapPicker ? 'Resolving address...' : mapPickerLabel}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const chosen = mapPickerCenter ?? pickup;
+                if (pickTarget === 'pickup') {
+                  setCustomPickup(chosen);
+                  setPickupLabel(mapPickerLabel || 'Selected Pickup');
+                } else {
+                  setDestination(chosen);
+                  setDestinationName(mapPickerLabel || 'Map pin destination');
+                  setDestinationSearch(mapPickerLabel || 'Map pin destination');
+                  setMapFlyTo(chosen);
+                }
+                setNavScreen('map');
+              }}
+              className="w-full rounded-xl bg-amber-400 py-3.5 text-sm font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-300 active:scale-[0.99]"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
       {showBookingReview && estimate && destination && (
         <div className="fixed inset-0 z-[4000] flex items-end justify-center bg-black/50 p-4 sm:items-center">
           <section
@@ -1106,7 +1597,7 @@ const PassengerHome = () => {
               {serviceMode === 'delivery' ? 'Review your delivery' : 'Review your ride'}
             </h2>
             <div className="mt-4 space-y-3 rounded-2xl bg-gray-50 p-4 text-sm">
-              <p><span className="font-semibold">Pickup:</span> {location ? 'Your current location' : 'Cape Coast fallback location'}</p>
+              <p><span className="font-semibold">Pickup:</span> {pickupLabel}</p>
               {pickupNote.trim() && <p><span className="font-semibold">Pickup instructions:</span> {pickupNote.trim()}</p>}
               <p><span className="font-semibold">Destination:</span> {destinationName.trim() || 'Map pin destination'}</p>
               {serviceMode === 'delivery' && (

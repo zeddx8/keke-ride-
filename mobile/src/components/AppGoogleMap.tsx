@@ -38,6 +38,8 @@ interface AppGoogleMapProps {
   routeCoordinates?: Array<[number, number]>; // [lat, lng]
   routeColor?: string;
   onMapClick?: (coords: Coordinates) => void;
+  onDragStart?: () => void;
+  onIdle?: (center: Coordinates) => void;
   flyTo?: Coordinates | null;
 }
 
@@ -48,6 +50,8 @@ export const AppGoogleMap: React.FC<AppGoogleMapProps> = ({
   routeCoordinates = [],
   routeColor = '#F59E0B',
   onMapClick,
+  onDragStart,
+  onIdle,
   flyTo,
 }) => {
   const { isLoaded, loadError } = useJsApiLoader({
@@ -96,6 +100,17 @@ export const AppGoogleMap: React.FC<AppGoogleMapProps> = ({
       options={defaultMapOptions}
       onLoad={(map) => {
         mapRef.current = map;
+      }}
+      onDragStart={() => {
+        if (onDragStart) onDragStart();
+      }}
+      onIdle={() => {
+        if (onIdle && mapRef.current) {
+          const mapCenter = mapRef.current.getCenter();
+          if (mapCenter) {
+            onIdle({ lat: mapCenter.lat(), lng: mapCenter.lng() });
+          }
+        }
       }}
       onClick={(e) => {
         if (onMapClick && e.latLng) {
