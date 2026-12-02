@@ -757,7 +757,7 @@ const PassengerHome = () => {
               setDrawerOpen(false);
               setDrawerPanel(null);
             }}
-            triggerClassName="settings-trigger flex h-11 w-11 items-center justify-center rounded-full bg-amber-400 text-slate-950 shadow-lg shadow-slate-900/15 transition hover:bg-amber-300 active:scale-95"
+            triggerClassName="settings-trigger flex h-11 w-11 items-center justify-center rounded-full bg-emerald-700 text-white shadow-lg shadow-emerald-950/25 transition hover:bg-emerald-600 active:scale-95"
           />
         </div>
 
@@ -767,7 +767,7 @@ const PassengerHome = () => {
               type="button"
               onClick={() => setServiceMode('ride')}
               className={`rounded-full px-5 py-1.5 text-sm font-bold transition ${
-                serviceMode === 'ride' ? 'bg-amber-400 text-slate-950 shadow-sm' : 'text-slate-700 hover:text-slate-950'
+                serviceMode === 'ride' ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-700 hover:text-slate-950'
               }`}
             >
               Ride
@@ -776,7 +776,7 @@ const PassengerHome = () => {
               type="button"
               onClick={() => setServiceMode('delivery')}
               className={`rounded-full px-5 py-1.5 text-sm font-bold transition ${
-                serviceMode === 'delivery' ? 'bg-amber-400 text-slate-950 shadow-sm' : 'text-slate-700 hover:text-slate-950'
+                serviceMode === 'delivery' ? 'bg-emerald-700 text-white shadow-sm' : 'text-slate-700 hover:text-slate-950'
               }`}
             >
               Delivery
@@ -840,7 +840,7 @@ const PassengerHome = () => {
                 onClick={() => openMapPicker('pickup')}
                 className="pointer-events-auto flex items-center gap-2.5 rounded-xl bg-white px-3 py-2 shadow-xl shadow-slate-900/15 border border-slate-100 active:scale-[0.98] transition"
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-400 text-slate-950 font-black text-sm">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-700 text-white font-black text-sm">
                   🙋
                 </span>
                 <div className="max-w-[165px] text-left">
@@ -851,8 +851,8 @@ const PassengerHome = () => {
                 </div>
                 <span className="text-slate-400 text-sm font-bold">›</span>
               </button>
-              <div className="h-5 w-1 rounded-full bg-amber-500 shadow" />
-              <div className="h-2.5 w-2.5 rounded-full bg-sky-500 ring-4 ring-sky-500/30" />
+              <div className="h-5 w-1 rounded-full bg-emerald-700 shadow" />
+              <div className="h-2.5 w-2.5 rounded-full bg-emerald-600 ring-4 ring-emerald-500/30" />
             </div>
           </div>
         )}
@@ -1300,11 +1300,11 @@ const PassengerHome = () => {
       {/* Dedicated Select Routes Screen */}
       {navScreen === 'select_routes' && (
         <div className="fixed inset-0 z-[2000] flex flex-col bg-white">
-          <div className="flex items-center gap-3 bg-amber-400 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-slate-950 shadow-sm">
+          <div className="flex items-center gap-3 bg-emerald-700 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-white shadow-sm">
             <button
               type="button"
               onClick={() => setNavScreen('map')}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
               aria-label="Back to map"
             >
               <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
@@ -1508,11 +1508,11 @@ const PassengerHome = () => {
       {/* Dedicated Set Location On Map Screen */}
       {navScreen === 'pick_on_map' && (
         <div className="fixed inset-0 z-[2500] flex flex-col bg-white">
-          <div className="flex items-center gap-3 bg-amber-400 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-slate-950 shadow-sm">
+          <div className="flex items-center gap-3 bg-emerald-700 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-white shadow-sm">
             <button
               type="button"
               onClick={() => setNavScreen('select_routes')}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
               aria-label="Back"
             >
               <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
@@ -1577,7 +1577,7 @@ const PassengerHome = () => {
                 }
                 setNavScreen('map');
               }}
-              className="w-full rounded-xl bg-amber-400 py-3.5 text-sm font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-300 active:scale-[0.99]"
+              className="w-full rounded-xl bg-emerald-700 py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-600 active:scale-[0.99]"
             >
               Done
             </button>

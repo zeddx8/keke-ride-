@@ -700,7 +700,7 @@ const SettingsMenu = ({
           >
             {/* Top Navigation Header */}
             {role === 'passenger' && passengerPanel === 'menu' ? (
-              <div className="bg-amber-400 px-5 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-5 text-slate-950 shadow-sm">
+              <div className="bg-emerald-700 px-5 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-5 text-white shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3.5">
                     <AccountAvatar
@@ -711,24 +711,24 @@ const SettingsMenu = ({
                       passenger
                     />
                     <div>
-                      <h2 className="text-lg font-extrabold tracking-tight text-slate-950 leading-tight">
+                      <h2 className="text-lg font-extrabold tracking-tight text-white leading-tight">
                         {displayName}
                       </h2>
                       <button
                         type="button"
                         onClick={() => void openPassengerPanel('profile')}
-                        className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-slate-900/80 hover:text-slate-950 transition"
+                        className="mt-0.5 inline-flex items-center gap-1 text-xs font-bold text-emerald-100 hover:text-white transition"
                       >
                         Edit Your Profile <span aria-hidden="true">›</span>
                       </button>
                     </div>
                   </div>
                   <div className="flex flex-col items-end gap-2">
-                    <span className="text-[11px] font-bold text-slate-900/75">v1.3.1</span>
+                    <span className="text-[11px] font-bold text-emerald-100/90">v1.3.1</span>
                     <button
                       type="button"
                       onClick={closeAccount}
-                      className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20"
+                      className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
                       aria-label="Close menu"
                       title="Close menu"
                     >
@@ -740,7 +740,7 @@ const SettingsMenu = ({
                 </div>
               </div>
             ) : (
-              <div className="settings-drawer-header sticky top-0 z-20 flex items-center justify-between bg-amber-400 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-slate-950 shadow-sm">
+              <div className="settings-drawer-header sticky top-0 z-20 flex items-center justify-between bg-emerald-700 px-4 pt-[calc(env(safe-area-inset-top)+0.75rem)] pb-3.5 text-white shadow-sm">
                 <div className="flex items-center gap-3">
                   {(role === 'passenger' ? passengerPanel !== 'menu' : riderPanel !== 'menu') ? (
                     <button
@@ -756,7 +756,7 @@ const SettingsMenu = ({
                         setSupportSubject('');
                         setSupportMessage('');
                       }}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20 active:scale-95"
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 active:scale-95"
                       aria-label="Back to Menu"
                       title="Back to Menu"
                     >
@@ -768,7 +768,7 @@ const SettingsMenu = ({
                     <button
                       type="button"
                       onClick={closeAccount}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 transition hover:bg-slate-950/20 active:scale-95"
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 active:scale-95"
                       aria-label="Close"
                       title="Close"
                     >
@@ -778,10 +778,10 @@ const SettingsMenu = ({
                     </button>
                   )}
                   <div>
-                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-slate-900/75">
+                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-100">
                       {role === 'passenger' ? 'Keke Ride' : 'Driver Partner'}
                     </p>
-                    <h2 className="text-lg font-extrabold text-slate-950 leading-tight">
+                    <h2 className="text-lg font-extrabold text-white leading-tight">
                       {role === 'passenger' ? panelTitles[passengerPanel] : riderPanelTitles[riderPanel]}
                     </h2>
                   </div>
@@ -791,7 +791,7 @@ const SettingsMenu = ({
                   <button
                     type="button"
                     onClick={closeAccount}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-950/10 text-slate-950 hover:bg-slate-950/20"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
                     aria-label="Close settings"
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
