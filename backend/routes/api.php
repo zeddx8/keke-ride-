@@ -9,6 +9,7 @@ use App\Http\Controllers\AccountAvatarController;
 use App\Http\Controllers\AccountSettingsController;
 use App\Http\Controllers\Auth\OtpController;
 use App\Http\Controllers\LocationController;
+use App\Http\Controllers\PaystackController;
 use App\Http\Controllers\RiderProfileController;
 use App\Http\Controllers\SavedPlaceController;
 use App\Http\Controllers\TripController;
@@ -53,6 +54,8 @@ Route::middleware(['auth:sanctum', 'admin.active'])->group(function () {
     Route::delete('/account', [AccountSettingsController::class, 'deleteAccount'])->middleware('throttle:5,1');
     Route::get('/passenger/wallet', [AccountSettingsController::class, 'wallet'])->middleware('throttle:30,1');
     Route::post('/passenger/wallet/topup', [AccountSettingsController::class, 'topUpWallet'])->middleware('throttle:10,1');
+    Route::post('/passenger/wallet/paystack/initialize', [PaystackController::class, 'initializeWalletTopUp'])->middleware('throttle:10,1');
+    Route::post('/passenger/wallet/paystack/verify', [PaystackController::class, 'verifyWalletTopUp'])->middleware('throttle:15,1');
     Route::post('/passenger/support', [AccountSettingsController::class, 'submitSupport'])->middleware('throttle:10,1');
     Route::delete('/trips/history', [AccountSettingsController::class, 'deleteHistory'])->middleware('throttle:10,1');
     Route::post('/rider/selfie', [AccountSettingsController::class, 'uploadSelfie'])->middleware('throttle:10,1');
@@ -126,3 +129,6 @@ Route::get('/images/profiles/{filename}', [RiderProfileController::class, 'showI
     ->where('filename', '[A-Za-z0-9._-]+')
     ->middleware('throttle:60,1')
     ->name('profile.image');
+
+Route::post('/paystack/webhook', [PaystackController::class, 'webhook'])->middleware('throttle:60,1');
+Route::get('/paystack/callback', [PaystackController::class, 'callback'])->middleware('throttle:60,1');

@@ -54,6 +54,13 @@ return [
 
     'otp_test_code' => env('OTP_TEST_CODE'),
 
+    'paystack' => [
+        'public_key' => env('PAYSTACK_PUBLIC_KEY'),
+        'secret_key' => env('PAYSTACK_SECRET_KEY'),
+        'payment_url' => env('PAYSTACK_PAYMENT_URL', 'https://api.paystack.co'),
+        'currency' => env('PAYSTACK_CURRENCY', 'GHS'),
+    ],
+
     'resend' => [
         'key' => env('RESEND_API_KEY'),
     ],

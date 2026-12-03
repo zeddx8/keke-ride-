@@ -139,6 +139,10 @@ const SettingsMenu = ({
   const [savingProfile, setSavingProfile] = useState(false);
   const [walletTransactions, setWalletTransactions] = useState<WalletTransaction[]>([]);
   const [walletAmount, setWalletAmount] = useState('');
+  const [paystackReference, setPaystackReference] = useState<string | null>(null);
+  const [paystackAuthUrl, setPaystackAuthUrl] = useState<string | null>(null);
+  const [paystackTestMode, setPaystackTestMode] = useState(false);
+  const [paystackLoading, setPaystackLoading] = useState(false);
   const [recentTrips, setRecentTrips] = useState<RecentTripItem[]>([]);
   const [loadingTrips, setLoadingTrips] = useState(false);
   const [supportSubject, setSupportSubject] = useState('');
@@ -494,22 +498,80 @@ const SettingsMenu = ({
   };
 
   const addWalletMoney = async () => {
+    setError('');
+    setMessage('');
     const amount = Number(walletAmount);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setError('Enter a valid top-up amount.');
+    if (!Number.isFinite(amount) || amount < 1) {
+      setError('Enter a valid top-up amount (minimum ₵1.00).');
       return;
     }
+    setPaystackLoading(true);
     try {
-      const { data } = await apiClient.post<{ balance: number; transactions: WalletTransaction[] }>('/passenger/wallet/topup', { amount });
+      const { data } = await apiClient.post<{
+        authorization_url: string | null;
+        reference: string;
+        test_mode?: boolean;
+      }>('/passenger/wallet/paystack/initialize', { amount });
+
+      setPaystackReference(data.reference);
+      setPaystackAuthUrl(data.authorization_url);
+      setPaystackTestMode(Boolean(data.test_mode));
+      if (data.authorization_url) {
+        window.open(data.authorization_url, '_blank', 'noopener,noreferrer');
+      }
+      setMessage('Paystack checkout opened. Complete payment and tap "Verify & Credit Wallet".');
+    } catch (requestError: unknown) {
+      const status = axios.isAxiosError(requestError) ? requestError.response?.status : undefined;
+      if (status === 503) {
+        // Fallback to local simulated sandbox only when Paystack keys are not configured yet
+        try {
+          const { data } = await apiClient.post<{ balance: number; transactions: WalletTransaction[] }>('/passenger/wallet/topup', { amount });
+          setSettings((current) => ({ ...current, wallet_balance: data.balance }));
+          setWalletTransactions(data.transactions);
+          setWalletAmount('');
+          setMessage(`Successfully added ₵${amount.toFixed(2)} to your wallet (dev sandbox).`);
+          return;
+        } catch (sandboxError: unknown) {
+          const sandboxMsg = axios.isAxiosError<{ message?: string }>(sandboxError)
+            ? sandboxError.response?.data?.message
+            : undefined;
+          setError(sandboxMsg || 'Paystack is not configured on the server yet.');
+          return;
+        }
+      }
+      const response = axios.isAxiosError<{ message?: string }>(requestError)
+        ? requestError.response?.data?.message
+        : undefined;
+      setError(response || 'Could not start Paystack top-up.');
+    } finally {
+      setPaystackLoading(false);
+    }
+  };
+
+  const verifyPaystackPayment = async () => {
+    if (!paystackReference) return;
+    setError('');
+    setMessage('');
+    setPaystackLoading(true);
+    try {
+      const { data } = await apiClient.post<{
+        message: string;
+        balance: number;
+        transactions: WalletTransaction[];
+      }>('/passenger/wallet/paystack/verify', { reference: paystackReference });
       setSettings((current) => ({ ...current, wallet_balance: data.balance }));
       setWalletTransactions(data.transactions);
       setWalletAmount('');
-      setMessage(`Successfully added ₵${amount.toFixed(2)} to your wallet.`);
+      setPaystackReference(null);
+      setPaystackAuthUrl(null);
+      setMessage(data.message || 'Wallet credited successfully.');
     } catch (requestError: unknown) {
       const response = axios.isAxiosError<{ message?: string }>(requestError)
         ? requestError.response?.data?.message
         : undefined;
-      setError(response || 'Could not top up wallet.');
+      setError(response || 'Could not verify Paystack payment yet.');
+    } finally {
+      setPaystackLoading(false);
     }
   };
 
@@ -1269,10 +1331,44 @@ const SettingsMenu = ({
                         <button
                           type="button"
                           onClick={() => void addWalletMoney()}
-                          className="mt-4 w-full rounded-xl bg-amber-400 py-3 text-sm font-bold text-slate-950 shadow transition hover:bg-amber-300 active:scale-98"
+                          disabled={paystackLoading}
+                          className="mt-4 w-full rounded-xl bg-emerald-700 py-3 text-sm font-bold text-white shadow transition hover:bg-emerald-600 active:scale-98 disabled:opacity-60"
                         >
-                          + Add Money to Wallet
+                          {paystackLoading ? 'Connecting to Paystack...' : '+ Top Up via Paystack (MoMo / Card)'}
                         </button>
+
+                        {paystackReference && (
+                          <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-emerald-900">Pending Paystack Payment</span>
+                              {paystackTestMode && (
+                                <span className="rounded-full bg-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-900">
+                                  Test Mode
+                                </span>
+                              )}
+                            </div>
+                            <p className="font-mono text-[11px] text-emerald-800 break-all">Ref: {paystackReference}</p>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void verifyPaystackPayment()}
+                                disabled={paystackLoading}
+                                className="flex-1 rounded-xl bg-emerald-700 py-2 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-60"
+                              >
+                                {paystackLoading ? 'Verifying...' : 'Verify & Credit Wallet'}
+                              </button>
+                              {paystackAuthUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => window.open(paystackAuthUrl, '_blank', 'noopener,noreferrer')}
+                                  className="rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                                >
+                                  Re-open
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       {/* Transaction History */}
