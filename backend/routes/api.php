@@ -56,6 +56,8 @@ Route::middleware(['auth:sanctum', 'admin.active'])->group(function () {
     Route::post('/passenger/wallet/topup', [AccountSettingsController::class, 'topUpWallet'])->middleware('throttle:10,1');
     Route::post('/passenger/wallet/paystack/initialize', [PaystackController::class, 'initializeWalletTopUp'])->middleware('throttle:10,1');
     Route::post('/passenger/wallet/paystack/verify', [PaystackController::class, 'verifyWalletTopUp'])->middleware('throttle:15,1');
+    Route::post('/trips/{trip}/paystack/initialize', [PaystackController::class, 'initializeTripPayment'])->middleware('throttle:10,1');
+    Route::post('/trips/{trip}/paystack/verify', [PaystackController::class, 'verifyTripPayment'])->middleware('throttle:15,1');
     Route::post('/passenger/support', [AccountSettingsController::class, 'submitSupport'])->middleware('throttle:10,1');
     Route::delete('/trips/history', [AccountSettingsController::class, 'deleteHistory'])->middleware('throttle:10,1');
     Route::post('/rider/selfie', [AccountSettingsController::class, 'uploadSelfie'])->middleware('throttle:10,1');

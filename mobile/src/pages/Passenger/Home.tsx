@@ -18,6 +18,7 @@ interface AcceptedTrip {
   rider_name?: string | null;
   rider_phone?: string | null;
   payment_method?: string;
+  payment_status?: 'pending' | 'collected';
   service_type?: 'ride' | 'delivery';
   recipient_name?: string | null;
   recipient_phone?: string | null;
@@ -61,6 +62,7 @@ interface RestoredTrip {
   landmark_note: string | null;
   estimated_fare: number | string;
   payment_method: string;
+  payment_status?: 'pending' | 'collected';
   route_geometry: RouteCoordinate[] | null;
 }
 
@@ -178,6 +180,9 @@ const PassengerHome = () => {
   const [estimateAttempt, setEstimateAttempt] = useState(0);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [tripPaystackRef, setTripPaystackRef] = useState<string | null>(null);
+  const [tripPaystackUrl, setTripPaystackUrl] = useState<string | null>(null);
+  const [tripPaystackLoading, setTripPaystackLoading] = useState(false);
   const activeTripId = activeTrip?.id;
   
   const defaultLat = location?.coords.latitude ?? 5.1053;
@@ -435,6 +440,7 @@ const PassengerHome = () => {
                 rider_name: trip.rider?.name,
                 rider_phone: trip.rider?.phone,
                 payment_method: trip.payment_method,
+                payment_status: trip.payment_status,
                 service_type: trip.service_type,
                 recipient_name: trip.recipient_name,
                 recipient_phone: trip.recipient_phone,
@@ -702,6 +708,64 @@ const PassengerHome = () => {
       setIsSearching(false);
     } finally {
       setIsRequesting(false);
+    }
+  };
+
+  const startTripPaystackPayment = async () => {
+    if (!activeTrip) return;
+    setTripPaystackLoading(true);
+    setRequestError(null);
+    try {
+      const { data } = await apiClient.post<{
+        already_paid?: boolean;
+        authorization_url?: string | null;
+        reference?: string;
+        message?: string;
+      }>(`/trips/${activeTrip.id}/paystack/initialize`);
+
+      if (data.already_paid) {
+        setActiveTrip((curr) => (curr ? { ...curr, payment_status: 'collected' } : curr));
+        toast.success(data.message || 'This trip is already paid.');
+        return;
+      }
+
+      if (data.reference) setTripPaystackRef(data.reference);
+      if (data.authorization_url) {
+        setTripPaystackUrl(data.authorization_url);
+        window.open(data.authorization_url, '_blank', 'noopener,noreferrer');
+      }
+      toast.success('Paystack Mobile Money checkout opened. Tap Verify once complete.');
+    } catch (error: unknown) {
+      const msg = axios.isAxiosError<{ message?: string }>(error)
+        ? error.response?.data?.message
+        : undefined;
+      setRequestError(msg || 'Could not start Paystack Mobile Money payment.');
+    } finally {
+      setTripPaystackLoading(false);
+    }
+  };
+
+  const verifyTripPaystackPayment = async () => {
+    if (!activeTrip || !tripPaystackRef) return;
+    setTripPaystackLoading(true);
+    setRequestError(null);
+    try {
+      const { data } = await apiClient.post<{
+        message?: string;
+        payment_status?: 'collected';
+      }>(`/trips/${activeTrip.id}/paystack/verify`, { reference: tripPaystackRef });
+
+      setActiveTrip((curr) => (curr ? { ...curr, payment_status: data.payment_status || 'collected' } : curr));
+      setTripPaystackRef(null);
+      setTripPaystackUrl(null);
+      toast.success(data.message || 'Mobile Money payment confirmed!');
+    } catch (error: unknown) {
+      const msg = axios.isAxiosError<{ message?: string }>(error)
+        ? error.response?.data?.message
+        : undefined;
+      setRequestError(msg || 'Payment not verified yet. Complete MoMo prompt and retry.');
+    } finally {
+      setTripPaystackLoading(false);
     }
   };
 
@@ -1029,22 +1093,69 @@ const PassengerHome = () => {
                 )}
               </div>
 
-              {/* Mobile Money Recipient Card */}
+              {/* Mobile Money Payment Card (Paystack MoMo + Driver Fallback) */}
               {activeTrip && (activeTrip.payment_method === 'mobile_money' || tripRoute?.paymentMethod === 'mobile_money') && (
-                <div className="mb-4 rounded-2xl bg-amber-500 border border-amber-600 p-4 text-slate-950 shadow-lg shadow-amber-500/20">
+                <div className="mb-4 rounded-2xl bg-amber-500 border border-amber-600 p-4 text-slate-950 shadow-lg shadow-amber-500/20 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-950 text-amber-400 text-xs font-black">₵</span>
                       <div>
                         <p className="text-xs font-black uppercase tracking-wider text-slate-950">Mobile Money Payment</p>
-                        <p className="text-[11px] font-semibold text-slate-900/80">Send fare to driver partner</p>
+                        <p className="text-[11px] font-semibold text-slate-900/80">
+                          {activeTrip.payment_status === 'collected' ? 'Paid via Paystack' : 'Pay via Paystack MoMo'}
+                        </p>
                       </div>
                     </div>
-                    <span className="rounded-full bg-slate-950 px-2.5 py-0.5 text-[10px] font-black text-amber-400">MoMo Recipient</span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                      activeTrip.payment_status === 'collected'
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-slate-950 text-amber-400'
+                    }`}>
+                      {activeTrip.payment_status === 'collected' ? 'Paid ✓' : 'Paystack MoMo'}
+                    </span>
                   </div>
-                  <div className="mt-3 rounded-xl bg-slate-950/10 p-3 border border-slate-950/10 flex items-center justify-between">
+
+                  {activeTrip.payment_status !== 'collected' && (
+                    <div className="space-y-2">
+                      {!tripPaystackRef ? (
+                        <button
+                          type="button"
+                          onClick={() => void startTripPaystackPayment()}
+                          disabled={tripPaystackLoading}
+                          className="w-full rounded-xl bg-emerald-700 py-2.5 text-xs font-extrabold text-white shadow transition hover:bg-emerald-600 active:scale-[0.99] disabled:opacity-60"
+                        >
+                          {tripPaystackLoading ? 'Opening Paystack...' : 'Pay Fare with Paystack (MoMo / Card)'}
+                        </button>
+                      ) : (
+                        <div className="rounded-xl bg-white/90 p-2.5 space-y-2">
+                          <p className="font-mono text-[10px] text-slate-700 break-all">Ref: {tripPaystackRef}</p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void verifyTripPaystackPayment()}
+                              disabled={tripPaystackLoading}
+                              className="flex-1 rounded-lg bg-emerald-700 py-2 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-60"
+                            >
+                              {tripPaystackLoading ? 'Verifying...' : 'Verify MoMo Payment'}
+                            </button>
+                            {tripPaystackUrl && (
+                              <button
+                                type="button"
+                                onClick={() => window.open(tripPaystackUrl, '_blank', 'noopener,noreferrer')}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
+                              >
+                                Re-open
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="rounded-xl bg-slate-950/10 p-3 border border-slate-950/10 flex items-center justify-between">
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-800">Driver Recipient Number</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-800">Driver Contact / Direct MoMo</p>
                       <p className="text-base font-black tracking-wider text-slate-950 font-mono">
                         {activeTrip.rider_phone || 'Driver contact assigned upon arrival'}
                       </p>
