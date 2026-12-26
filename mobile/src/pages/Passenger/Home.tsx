@@ -128,8 +128,8 @@ const getEstimateKey = (pickup: Coordinates, destination: Coordinates, serviceMo
 
 const PAYMENT_LABELS: Record<'cash' | 'wallet' | 'mobile_money', string> = {
   cash: 'Cash',
-  wallet: 'Keke Wallet',
-  mobile_money: 'Mobile Money',
+  wallet: 'Platform Cashless (In-App Wallet)',
+  mobile_money: 'Platform Cashless (MoMo / Card)',
 };
 
 const PassengerHome = () => {
@@ -1093,25 +1093,25 @@ const PassengerHome = () => {
                 )}
               </div>
 
-              {/* Mobile Money Payment Card (Paystack MoMo + Driver Fallback) */}
+              {/* Platform Cashless Payment Card (Paystack MoMo / Card) */}
               {activeTrip && (activeTrip.payment_method === 'mobile_money' || tripRoute?.paymentMethod === 'mobile_money') && (
-                <div className="mb-4 rounded-2xl bg-amber-500 border border-amber-600 p-4 text-slate-950 shadow-lg shadow-amber-500/20 space-y-3">
+                <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-slate-900 shadow-sm space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-950 text-amber-400 text-xs font-black">₵</span>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-700 text-white text-xs font-black">₵</span>
                       <div>
-                        <p className="text-xs font-black uppercase tracking-wider text-slate-950">Mobile Money Payment</p>
-                        <p className="text-[11px] font-semibold text-slate-900/80">
-                          {activeTrip.payment_status === 'collected' ? 'Paid via Paystack' : 'Pay via Paystack MoMo'}
+                        <p className="text-xs font-black uppercase tracking-wider text-emerald-950">Platform Cashless Payment</p>
+                        <p className="text-[11px] font-semibold text-emerald-800">
+                          {activeTrip.payment_status === 'collected' ? 'Paid securely to Keke Ride' : 'Pay via Paystack (MoMo / Card)'}
                         </p>
                       </div>
                     </div>
                     <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
                       activeTrip.payment_status === 'collected'
                         ? 'bg-emerald-700 text-white'
-                        : 'bg-slate-950 text-amber-400'
+                        : 'bg-white text-emerald-800 border border-emerald-200'
                     }`}>
-                      {activeTrip.payment_status === 'collected' ? 'Paid ✓' : 'Paystack MoMo'}
+                      {activeTrip.payment_status === 'collected' ? 'Paid' : 'Pending'}
                     </span>
                   </div>
 
@@ -1127,7 +1127,7 @@ const PassengerHome = () => {
                           {tripPaystackLoading ? 'Opening Paystack...' : 'Pay Fare with Paystack (MoMo / Card)'}
                         </button>
                       ) : (
-                        <div className="rounded-xl bg-white/90 p-2.5 space-y-2">
+                        <div className="rounded-xl bg-white p-2.5 border border-emerald-200 space-y-2">
                           <p className="font-mono text-[10px] text-slate-700 break-all">Ref: {tripPaystackRef}</p>
                           <div className="flex gap-2">
                             <button
@@ -1136,7 +1136,7 @@ const PassengerHome = () => {
                               disabled={tripPaystackLoading}
                               className="flex-1 rounded-lg bg-emerald-700 py-2 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-60"
                             >
-                              {tripPaystackLoading ? 'Verifying...' : 'Verify MoMo Payment'}
+                              {tripPaystackLoading ? 'Verifying...' : 'Verify Payment'}
                             </button>
                             {tripPaystackUrl && (
                               <button
@@ -1150,28 +1150,11 @@ const PassengerHome = () => {
                           </div>
                         </div>
                       )}
+                      <p className="text-[11px] text-emerald-900/80">
+                        All cashless payments are processed securely by Keke Ride via Paystack. Do not send Mobile Money directly to a driver&apos;s personal number.
+                      </p>
                     </div>
                   )}
-
-                  <div className="rounded-xl bg-slate-950/10 p-3 border border-slate-950/10 flex items-center justify-between">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-800">Driver Contact / Direct MoMo</p>
-                      <p className="text-base font-black tracking-wider text-slate-950 font-mono">
-                        {activeTrip.rider_phone || 'Driver contact assigned upon arrival'}
-                      </p>
-                      {activeTrip.rider_name && (
-                        <p className="text-[11px] font-medium text-slate-800">Account Name: {activeTrip.rider_name}</p>
-                      )}
-                    </div>
-                    {activeTrip.rider_phone && (
-                      <a
-                        href={`tel:${activeTrip.rider_phone}`}
-                        className="rounded-xl bg-slate-950 px-3 py-2 text-xs font-black text-amber-400 shadow active:scale-95 transition-all"
-                      >
-                        Call / Dial
-                      </a>
-                    )}
-                  </div>
                 </div>
               )}
 
@@ -1750,9 +1733,9 @@ const PassengerHome = () => {
                   onChange={(e) => setPaymentMethod(e.target.value as 'cash' | 'wallet' | 'mobile_money')}
                   className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-900"
                 >
-                  <option value="cash">Cash</option>
-                  <option value="wallet">Keke Wallet</option>
-                  <option value="mobile_money">Mobile Money</option>
+                  <option value="cash">Cash (Pay driver in person)</option>
+                  <option value="mobile_money">Platform Cashless (MoMo / Card via Paystack)</option>
+                  <option value="wallet">Platform Cashless (In-App Wallet)</option>
                 </select>
               </div>
             </div>

@@ -6,9 +6,11 @@ use App\Events\TripAccepted;
 use App\Events\TripRequested;
 use App\Events\TripStatusUpdated;
 use App\Jobs\DispatchRideJob;
+use App\Models\DriverWallet;
 use App\Models\RiderLocation;
 use App\Models\Trip;
 use App\Models\User;
+use App\Services\DriverLedgerService;
 use App\Services\FirebasePushService;
 use App\Services\PlaceSearchService;
 use App\Services\TripRoutingException;
@@ -517,7 +519,11 @@ class TripController extends Controller
             ->where('dispatch_expires_at', '>', now())
             ->pluck('dispatch_rider_id')
             ->all();
-        $excludedRiderIds = array_values(array_unique(array_merge($busyRiderIds, $dispatchedRiderIds)));
+        $debtBlockedRiderIds = DriverWallet::query()
+            ->whereColumn('balance', '<=', 'debt_limit')
+            ->pluck('driver_id')
+            ->all();
+        $excludedRiderIds = array_values(array_unique(array_merge($busyRiderIds, $dispatchedRiderIds, $debtBlockedRiderIds)));
 
         $riders = User::query()
             ->with(['riderLocation' => function ($query) {
@@ -628,6 +634,12 @@ class TripController extends Controller
             if ($rider->status !== 'active' || $rider->is_suspended) {
                 throw ValidationException::withMessages([
                     'trip' => ['Go online with an active account before accepting trips.'],
+                ]);
+            }
+
+            if (app(DriverLedgerService::class)->isDebtLimitReached((int) $rider->id)) {
+                throw ValidationException::withMessages([
+                    'trip' => ['Commission limit reached. Top up to go back online.'],
                 ]);
             }
 
@@ -827,54 +839,39 @@ class TripController extends Controller
                 ] : []),
             ]);
 
-            if ($validated['status'] === 'completed' && $trip->payment_method === 'wallet') {
-                $lockedUsers = User::query()
-                    ->whereIn('id', [$trip->passenger_id, $trip->rider_id])
-                    ->orderBy('id')
-                    ->lockForUpdate()
-                    ->get()
-                    ->keyBy('id');
-                $passenger = $lockedUsers->get($trip->passenger_id);
-                $rider = $lockedUsers->get($trip->rider_id);
+            if ($validated['status'] === 'completed') {
+                $ledger = app(DriverLedgerService::class);
 
-                if ($passenger && $rider) {
-                    $fare = (float) $trip->estimated_fare;
-                    if ((float) $passenger->wallet_balance < $fare) {
-                        $trip->update(['payment_status' => 'failed']);
-                    } else {
-                        $commissionRate = (float) config('ride.commission_rate', 0.15);
-                        $platformCommission = round($fare * $commissionRate, 2);
-                        $riderEarning = round($fare - $platformCommission, 2);
+                if ($trip->payment_method === 'cash') {
+                    $ledger->recordCashTripCommission($trip);
+                } elseif ($trip->payment_method === 'mobile_money' && $trip->payment_status === 'collected') {
+                    $ledger->recordCashlessTripEarning($trip);
+                } elseif ($trip->payment_method === 'wallet') {
+                    $passenger = User::query()->whereKey($trip->passenger_id)->lockForUpdate()->first();
+                    if ($passenger) {
+                        $fare = (float) $trip->estimated_fare;
+                        if ((float) $passenger->wallet_balance < $fare) {
+                            $trip->update(['payment_status' => 'failed']);
+                        } else {
+                            $passenger->wallet_balance = round((float) $passenger->wallet_balance - $fare, 2);
+                            $passenger->save();
 
-                        $passenger->wallet_balance = round((float) $passenger->wallet_balance - $fare, 2);
-                        $passenger->save();
-
-                        $rider->wallet_balance = round((float) $rider->wallet_balance + $riderEarning, 2);
-                        $rider->save();
-
-                        DB::table('wallet_transactions')->insert([
-                            [
+                            DB::table('wallet_transactions')->insert([
                                 'user_id' => $passenger->id,
                                 'type' => 'trip_payment',
                                 'amount' => $fare,
                                 'description' => 'Payment for Trip #'.$trip->id,
                                 'created_at' => now(),
                                 'updated_at' => now(),
-                            ],
-                            [
-                                'user_id' => $rider->id,
-                                'type' => 'trip_earning',
-                                'amount' => $riderEarning,
-                                'description' => 'Net earning for Trip #'.$trip->id.' (15% commission deducted)',
-                                'created_at' => now(),
-                                'updated_at' => now(),
-                            ],
-                        ]);
+                            ]);
 
-                        $trip->update([
-                            'payment_status' => 'collected',
-                            'payment_collected_at' => now(),
-                        ]);
+                            $trip->update([
+                                'payment_status' => 'collected',
+                                'payment_collected_at' => now(),
+                            ]);
+
+                            $ledger->recordCashlessTripEarning($trip);
+                        }
                     }
                 }
             }

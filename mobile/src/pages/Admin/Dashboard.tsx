@@ -6,6 +6,7 @@ import IncidentManagement from './IncidentManagement';
 import AuditLog from './AuditLog';
 import StaffAccess from './StaffAccess';
 import Reports from './Reports';
+import DriverPayouts from './DriverPayouts';
 
 interface AdminDashboardData {
   stats: {
@@ -29,6 +30,7 @@ type AdminSection =
   | 'incidents'
   | 'rider-review'
   | 'accounts'
+  | 'driver-payouts'
   | 'reports'
   | 'audit-log'
   | 'staff-access';
@@ -272,6 +274,12 @@ const adminSections: SectionMeta[] = [
   },
 
   // 4. Governance & Analytics
+  {
+    id: 'driver-payouts',
+    label: 'Driver Payouts',
+    description: 'Two-way driver ledger, debt & Paystack payouts',
+    category: 'governance',
+  },
   {
     id: 'reports',
     label: 'Reports',
@@ -1478,6 +1486,7 @@ const AdminDashboard = () => {
         )}
 
         {/* 4. GOVERNANCE SECTIONS */}
+        {activeSection === 'driver-payouts' && <DriverPayouts />}
         {activeSection === 'reports' && <Reports />}
         {activeSection === 'audit-log' && <AuditLog />}
         {activeSection === 'staff-access' && <StaffAccess currentUserId={user?.id ?? 0} />}

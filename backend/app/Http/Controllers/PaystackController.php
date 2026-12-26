@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Trip;
 use App\Models\User;
+use App\Services\DriverLedgerService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -288,12 +289,17 @@ class PaystackController extends Controller
         }
 
         $payload = $request->json()->all();
-        if (($payload['event'] ?? null) !== 'charge.success') {
-            return response()->json(['status' => 'ignored']);
+        $event = (string) ($payload['event'] ?? '');
+        $txData = $payload['data'] ?? [];
+        $ledger = app(DriverLedgerService::class);
+
+        if (in_array($event, ['transfer.success', 'transfer.failed', 'transfer.reversed'], true)) {
+            $ledger->handleTransferWebhook($event, $txData);
+
+            return response()->json(['status' => 'ok']);
         }
 
-        $txData = $payload['data'] ?? [];
-        if (($txData['status'] ?? null) !== 'success') {
+        if ($event !== 'charge.success' || ($txData['status'] ?? null) !== 'success') {
             return response()->json(['status' => 'ignored']);
         }
 
@@ -310,6 +316,8 @@ class PaystackController extends Controller
                 $reference,
                 'Wallet top-up via Paystack ('.$channel.')'
             );
+        } elseif ($purpose === 'driver_debt_topup' && $userId > 0 && $reference !== '' && $amountGhs > 0) {
+            $ledger->recordDebtTopUp($userId, $amountGhs, $reference);
         } elseif ($purpose === 'trip_payment') {
             $tripId = (int) ($txData['metadata']['trip_id'] ?? 0);
             if ($tripId > 0 && $reference !== '') {
@@ -391,6 +399,10 @@ class PaystackController extends Controller
                 'payment_collected_at' => $trip->payment_collected_at ?? now(),
                 'payment_reference' => $reference,
             ])->save();
+
+            if ($trip->status === 'completed' && $trip->rider_id) {
+                app(DriverLedgerService::class)->recordCashlessTripEarning($trip);
+            }
 
             return false;
         });

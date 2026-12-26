@@ -4,6 +4,9 @@ return [
     'base_fare' => (float) env('RIDE_BASE_FARE', 5.00),
     'fare_per_km' => (float) env('RIDE_FARE_PER_KM', 3.00),
     'delivery_surcharge' => (float) env('RIDE_DELIVERY_SURCHARGE', 3.00),
-    'commission_rate' => (float) env('RIDE_COMMISSION_RATE', 0.15),
+    'commission_rate' => (float) env('RIDE_COMMISSION_RATE', 0.30),
+    'driver_debt_limit' => (float) env('DRIVER_DEBT_LIMIT', -50.00),
+    'payout_mode' => env('PAYOUT_MODE', 'ADMIN_APPROVAL'),
+    'payout_min_amount' => (float) env('PAYOUT_MIN_AMOUNT', 10.00),
     'rider_location_freshness_minutes' => (int) env('RIDE_LOCATION_FRESHNESS_MINUTES', 5),
 ];

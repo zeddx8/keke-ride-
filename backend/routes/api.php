@@ -3,11 +3,13 @@
 use App\Http\Controllers\AdminAuditLogController;
 use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\AdminIncidentController;
+use App\Http\Controllers\AdminPayoutController;
 use App\Http\Controllers\AdminReportController;
 use App\Http\Controllers\AdminStaffController;
 use App\Http\Controllers\AccountAvatarController;
 use App\Http\Controllers\AccountSettingsController;
 use App\Http\Controllers\Auth\OtpController;
+use App\Http\Controllers\DriverWalletController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\PaystackController;
 use App\Http\Controllers\RiderProfileController;
@@ -84,6 +86,11 @@ Route::middleware(['auth:sanctum', 'admin.active'])->group(function () {
         Route::patch('/incidents/{incident}/assignment', [AdminIncidentController::class, 'assign']);
         Route::post('/incidents/{incident}/notes', [AdminIncidentController::class, 'addNote']);
         Route::post('/incidents/{incident}/resolve', [AdminIncidentController::class, 'resolve']);
+        Route::get('/driver-wallets', [AdminPayoutController::class, 'wallets']);
+        Route::post('/driver-wallets/{driver}/adjust', [AdminPayoutController::class, 'adjust']);
+        Route::get('/payout-requests', [AdminPayoutController::class, 'payouts']);
+        Route::post('/payout-requests/{payout}/approve', [AdminPayoutController::class, 'approve']);
+        Route::post('/payout-requests/{payout}/reject', [AdminPayoutController::class, 'reject']);
         Route::get('/users', [AdminDashboardController::class, 'users']);
         Route::post('/users', [AdminDashboardController::class, 'createUser']);
         Route::patch('/users/{account}/suspension', [AdminDashboardController::class, 'updateAccountSuspension']);
@@ -114,6 +121,11 @@ Route::middleware(['auth:sanctum', 'admin.active'])->group(function () {
     Route::post('/rider/status', [LocationController::class, 'updateStatus']);
     Route::get('/rider/summary', [TripController::class, 'riderSummary']);
     Route::get('/rider/incoming', [TripController::class, 'riderIncoming']);
+    Route::get('/driver/wallet', [DriverWalletController::class, 'show'])->middleware('throttle:30,1');
+    Route::put('/driver/wallet/momo', [DriverWalletController::class, 'updateMomo'])->middleware('throttle:15,1');
+    Route::post('/driver/wallet/topup/initialize', [DriverWalletController::class, 'initializeTopUp'])->middleware('throttle:10,1');
+    Route::post('/driver/wallet/topup/verify', [DriverWalletController::class, 'verifyTopUp'])->middleware('throttle:15,1');
+    Route::post('/driver/wallet/withdraw', [DriverWalletController::class, 'withdraw'])->middleware('throttle:10,1');
     Route::put('/rider/device-token', [LocationController::class, 'updateDeviceToken']);
 
     // Throttle location updates

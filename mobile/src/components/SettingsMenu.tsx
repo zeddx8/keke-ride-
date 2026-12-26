@@ -8,6 +8,7 @@ import { Share } from '@capacitor/share';
 import apiClient from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import AccountAvatar from './AccountAvatar';
+import DriverWalletPanel from './DriverWalletPanel';
 
 export type { PassengerPanel };
 
@@ -2285,6 +2286,7 @@ const SettingsMenu = ({
                   {/* SUB-PANEL: EARNINGS & PAYOUTS */}
                   {riderPanel === 'earnings' && (
                     <div className="space-y-4">
+                      <DriverWalletPanel />
                       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                         <h3 className="font-extrabold text-slate-900 text-sm">Mobile Money Withdrawal</h3>
                         <p className="mt-1 text-xs text-slate-500">Where earnings from wallet and digital trips are disbursed.</p>
