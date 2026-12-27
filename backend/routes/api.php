@@ -146,3 +146,14 @@ Route::get('/images/profiles/{filename}', [RiderProfileController::class, 'showI
 
 Route::post('/paystack/webhook', [PaystackController::class, 'webhook'])->middleware('throttle:60,1');
 Route::get('/paystack/callback', [PaystackController::class, 'callback'])->middleware('throttle:60,1');
+
+Route::get('/app/config', function () {
+    return response()->json([
+        'min_android_version' => config('ride.min_android_version', '1.3.1'),
+        'latest_android_version' => config('ride.latest_android_version', '1.3.1'),
+        'play_store_url' => config('ride.play_store_url'),
+        'maintenance_mode' => (bool) config('ride.maintenance_mode', false),
+        'commission_rate' => (float) config('ride.commission_rate', 0.30),
+        'payout_mode' => strtoupper((string) config('ride.payout_mode', 'ADMIN_APPROVAL')),
+    ]);
+})->middleware('throttle:60,1');

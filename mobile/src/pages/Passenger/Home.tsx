@@ -655,6 +655,9 @@ const PassengerHome = () => {
       const tripDestinationLabel = destinationName.trim() || 'Map pin destination';
       const tripPickup = { ...pickup };
       const tripPickupLabel = pickupLabel || (location ? 'Current GPS Location' : 'Cape Coast (Web Fallback)');
+      const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `trip-${crypto.randomUUID()}`
+        : `trip-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const response = await apiClient.post<{
         id: number;
         status: string;
@@ -676,6 +679,8 @@ const PassengerHome = () => {
         recipient_name: serviceMode === 'delivery' ? recipientName.trim() || null : null,
         recipient_phone: serviceMode === 'delivery' ? recipientPhone.trim() || null : null,
         delivery_instructions: serviceMode === 'delivery' ? deliveryInstructions.trim() || null : null,
+      }, {
+        headers: { 'Idempotency-Key': idempotencyKey },
       });
       
       setSearchingTripId(response.data.id);

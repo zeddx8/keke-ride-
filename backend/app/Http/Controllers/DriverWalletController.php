@@ -201,7 +201,13 @@ class DriverWalletController extends Controller
             'amount' => ['required', 'numeric', 'min:1', 'max:50000'],
         ]);
 
-        $payout = $ledger->requestPayout((int) $user->id, (float) $validated['amount']);
+        $idempotencyKey = $request->header('Idempotency-Key');
+        $payout = $ledger->requestPayout(
+            (int) $user->id,
+            (float) $validated['amount'],
+            null,
+            is_string($idempotencyKey) ? substr(trim($idempotencyKey), 0, 120) : null,
+        );
 
         return response()->json([
             'message' => $payout->status === 'PROCESSING'

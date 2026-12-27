@@ -464,7 +464,27 @@ class TripController extends Controller
         $destLat = (float) $validated['destination_lat'];
         $deliveryPin = $serviceType === 'delivery' ? (string) random_int(1000, 9999) : null;
 
-        $trip = DB::transaction(function () use ($request, $quote, $serviceType, $deliveryPin, $pickupLng, $pickupLat, $destLng, $destLat) {
+        $rawIdempotencyKey = $request->header('Idempotency-Key');
+        $idempotencyKey = is_string($rawIdempotencyKey) ? substr(trim($rawIdempotencyKey), 0, 120) : '';
+        if ($idempotencyKey !== '') {
+            $existingByKey = Trip::query()
+                ->where('passenger_id', $request->user()->id)
+                ->where('idempotency_key', $idempotencyKey)
+                ->first();
+            if ($existingByKey) {
+                return response()->json([
+                    'id' => $existingByKey->id,
+                    'status' => $existingByKey->status,
+                    'estimated_fare' => (float) $existingByKey->estimated_fare,
+                    'estimated_distance_km' => (float) $existingByKey->estimated_distance_km,
+                    'route_geometry' => $existingByKey->route_geometry,
+                    'payment_method' => $existingByKey->payment_method,
+                    'idempotent_replay' => true,
+                ]);
+            }
+        }
+
+        $trip = DB::transaction(function () use ($request, $quote, $serviceType, $deliveryPin, $pickupLng, $pickupLat, $destLng, $destLat, $idempotencyKey) {
             $passenger = User::query()->whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
 
             $existingActiveTrip = Trip::query()
@@ -485,7 +505,7 @@ class TripController extends Controller
                 ]);
             }
 
-            return Trip::create([
+            $created = Trip::create([
                 'passenger_id' => $passenger->id,
                 'pickup_location' => $request->input('pickup_location') ?: 'Current Location',
                 'landmark_note' => $request->input('landmark_note'),
@@ -505,6 +525,12 @@ class TripController extends Controller
                 'route_geometry' => $quote['route_geometry'],
                 'payment_method' => $paymentMethod,
             ]);
+
+            if ($idempotencyKey !== '') {
+                $created->forceFill(['idempotency_key' => $idempotencyKey])->save();
+            }
+
+            return $created;
         });
 
         $freshLocationCutoff = now()->subMinutes((int) config('ride.rider_location_freshness_minutes'));

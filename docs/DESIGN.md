@@ -120,10 +120,11 @@ flowchart LR
 | `POST /api/passenger/support` | Sanctum | `{ subject, message }` | Support confirmation (+ `lost_item` `TripIncident` sync) | `422` |
 | `GET /api/account/export` | Sanctum | — | JSON export (account, settings, saved places, ride history) | `429` throttled |
 
-### API Hardening Backlog
-- Add `/api/v1/` versioning prefix (while keeping legacy routes temporarily for older APKs).
-- Accept client-supplied `Idempotency-Key` headers on `POST /api/trips` and `POST /api/driver/wallet/withdraw`.
-- Migrate list endpoints (`history`, `incidents`, `ledger_transactions`) from offset pagination to cursor pagination as data grows.
+### API Hardening Status
+- **Implemented:** Client-supplied `Idempotency-Key` headers on `POST /api/trips` and `POST /api/driver/wallet/withdraw` (backed by unique nullable `idempotency_key` columns), plus public `GET /api/app/config` (`min_android_version`, `latest_android_version`, `play_store_url`, `maintenance_mode`).
+- **Implemented:** `capacitor.config.ts` switched to `cleartext: false` and `androidScheme: 'https'`.
+- **Implemented:** Scheduled weekly driver payouts (`keke:payouts-weekly --mode=ADMIN_APPROVAL`) registered in `routes/console.php` for **every Monday at 08:00 (`Africa/Accra`)**.
+- **Future Backlog:** `/api/v1/` route prefix when introducing breaking changes, cursor pagination for high-volume histories, and Sentry crash reporting.
 
 ---
 

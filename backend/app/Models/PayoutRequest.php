@@ -14,6 +14,7 @@ class PayoutRequest extends Model
         'momo_network',
         'paystack_transfer_code',
         'paystack_reference',
+        'idempotency_key',
         'failure_reason',
         'requested_at',
         'processed_at',

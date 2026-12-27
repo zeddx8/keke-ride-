@@ -149,8 +149,12 @@ class DriverLedgerService
         );
     }
 
-    public function requestPayout(int $driverId, float $amountGhs, ?string $modeOverride = null): PayoutRequest
-    {
+    public function requestPayout(
+        int $driverId,
+        float $amountGhs,
+        ?string $modeOverride = null,
+        ?string $idempotencyKey = null,
+    ): PayoutRequest {
         $amountGhs = round($amountGhs, 2);
         if ($amountGhs < 1.00) {
             throw ValidationException::withMessages([
@@ -158,7 +162,18 @@ class DriverLedgerService
             ]);
         }
 
-        $payout = DB::transaction(function () use ($driverId, $amountGhs) {
+        $cleanKey = $idempotencyKey !== null ? trim($idempotencyKey) : '';
+        if ($cleanKey !== '') {
+            $existing = PayoutRequest::query()
+                ->where('driver_id', $driverId)
+                ->where('idempotency_key', $cleanKey)
+                ->first();
+            if ($existing) {
+                return $existing;
+            }
+        }
+
+        $payout = DB::transaction(function () use ($driverId, $amountGhs, $cleanKey) {
             $wallet = $this->getOrCreateWallet($driverId, true);
 
             if (! $wallet->momo_verified || ! $wallet->momo_number || ! $wallet->momo_network) {
@@ -193,6 +208,7 @@ class DriverLedgerService
                 'momo_number' => $wallet->momo_number,
                 'momo_network' => $wallet->momo_network,
                 'paystack_reference' => $reference,
+                'idempotency_key' => $cleanKey !== '' ? $cleanKey : null,
                 'requested_at' => now(),
             ]);
 
@@ -406,7 +422,7 @@ class DriverLedgerService
         }
     }
 
-    public function runScheduledPayouts(?float $minAmount = null): array
+    public function runScheduledPayouts(?float $minAmount = null, ?string $mode = 'ADMIN_APPROVAL'): array
     {
         $threshold = $minAmount ?? (float) config('ride.payout_min_amount', 10.00);
         $wallets = DriverWallet::query()
@@ -419,7 +435,7 @@ class DriverLedgerService
         $results = ['processed' => 0, 'skipped' => 0];
         foreach ($wallets as $wallet) {
             try {
-                $this->requestPayout((int) $wallet->driver_id, (float) $wallet->balance);
+                $this->requestPayout((int) $wallet->driver_id, (float) $wallet->balance, $mode);
                 $results['processed']++;
             } catch (\Throwable) {
                 $results['skipped']++;

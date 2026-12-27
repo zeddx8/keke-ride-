@@ -110,12 +110,17 @@ export default function DriverWalletPanel() {
     }
     setBusy(true);
     try {
+      const idempotencyKey = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `withdraw-${crypto.randomUUID()}`
+        : `withdraw-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       const { data } = await apiClient.post<{
         message: string;
         wallet: DriverWalletData;
         transactions: LedgerTx[];
         payout_requests: PayoutItem[];
-      }>('/driver/wallet/withdraw', { amount });
+      }>('/driver/wallet/withdraw', { amount }, {
+        headers: { 'Idempotency-Key': idempotencyKey },
+      });
       setWallet(data.wallet);
       setTransactions(data.transactions || []);
       setPayouts(data.payout_requests || []);

@@ -5,9 +5,8 @@ const config: CapacitorConfig = {
   appName: 'Keke Ride',
   webDir: 'dist',
   server: {
-    // Allows local HTTP traffic to your Laravel API backend during development
-    cleartext: true,
-    androidScheme: 'http'
+    cleartext: false,
+    androidScheme: 'https'
   }
 };
 
