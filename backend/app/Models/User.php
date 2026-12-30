@@ -28,6 +28,9 @@ class User extends Authenticatable
             'accounts.manage',
             'reports.view',
             'audit.view',
+            'payouts.view',
+            'payouts.manage',
+            'ledger.adjust',
             'staff.manage',
         ],
         'operations' => [
@@ -42,6 +45,9 @@ class User extends Authenticatable
             'riders.review',
             'audit.view',
             'reports.view',
+            'payouts.view',
+            'payouts.manage',
+            'ledger.adjust',
         ],
         'support' => [
             'dashboard.view',

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdminAuditLog;
 use App\Models\DriverWallet;
 use App\Models\PayoutRequest;
 use App\Models\User;
@@ -13,6 +14,7 @@ class AdminPayoutController extends Controller
 {
     public function wallets(Request $request)
     {
+        $this->authorizeAdmin($request, 'payouts.view');
         $filter = (string) $request->query('filter', 'all');
 
         $drivers = User::query()
@@ -61,6 +63,7 @@ class AdminPayoutController extends Controller
 
     public function payouts(Request $request)
     {
+        $this->authorizeAdmin($request, 'payouts.view');
         $status = strtoupper((string) $request->query('status', 'ALL'));
 
         $query = PayoutRequest::query()
@@ -78,6 +81,8 @@ class AdminPayoutController extends Controller
 
     public function approve(Request $request, PayoutRequest $payout, DriverLedgerService $ledger)
     {
+        $this->authorizeAdmin($request, 'payouts.manage');
+
         if (! in_array($payout->status, ['PENDING', 'APPROVED'], true)) {
             return response()->json([
                 'message' => 'Only pending or approved payout requests can be sent.',
@@ -85,6 +90,21 @@ class AdminPayoutController extends Controller
         }
 
         $updated = $ledger->initiatePaystackTransfer($payout, (int) $request->user()->id);
+
+        AdminAuditLog::record(
+            $request->user(),
+            'payout.approved',
+            PayoutRequest::class,
+            $updated->id,
+            sprintf(
+                'Approved payout #%d (₵%.2f to %s %s) -> %s',
+                $updated->id,
+                (float) $updated->amount,
+                $updated->momo_network,
+                $updated->momo_number,
+                $updated->status
+            ),
+        );
 
         return response()->json([
             'message' => $updated->status === 'PROCESSING'
@@ -96,11 +116,26 @@ class AdminPayoutController extends Controller
 
     public function reject(Request $request, PayoutRequest $payout, DriverLedgerService $ledger)
     {
+        $this->authorizeAdmin($request, 'payouts.manage');
+
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:3', 'max:300'],
         ]);
 
         $updated = $ledger->rejectPayout($payout, (int) $request->user()->id, $validated['reason']);
+
+        AdminAuditLog::record(
+            $request->user(),
+            'payout.rejected',
+            PayoutRequest::class,
+            $updated->id,
+            sprintf(
+                'Rejected payout #%d (₵%.2f): %s',
+                $updated->id,
+                (float) $updated->amount,
+                $validated['reason']
+            ),
+        );
 
         return response()->json([
             'message' => 'Payout request rejected and funds reversed to driver wallet.',
@@ -110,6 +145,7 @@ class AdminPayoutController extends Controller
 
     public function adjust(Request $request, User $driver, DriverLedgerService $ledger)
     {
+        $this->authorizeAdmin($request, 'ledger.adjust');
         abort_unless($driver->role === 'rider', 422, 'Selected user is not a driver.');
 
         $validated = $request->validate([
@@ -130,10 +166,31 @@ class AdminPayoutController extends Controller
             "{$validated['reason']} (by {$adminLabel})",
         );
 
+        AdminAuditLog::record(
+            $request->user(),
+            'ledger.adjusted',
+            User::class,
+            $driver->id,
+            sprintf(
+                'Adjusted driver #%d wallet (%s ₵%.2f): %s',
+                $driver->id,
+                $validated['type'],
+                abs((float) $validated['amount']),
+                $validated['reason']
+            ),
+        );
+
         return response()->json([
             'message' => 'Driver ledger adjusted successfully.',
             'entry' => $entry,
             'balance' => (float) $entry?->balance_after,
         ]);
+    }
+
+    private function authorizeAdmin(Request $request, string $permission): void
+    {
+        if (! $request->user()?->hasAdminPermission($permission)) {
+            abort(403, 'Your administrator role does not allow this action.');
+        }
     }
 }

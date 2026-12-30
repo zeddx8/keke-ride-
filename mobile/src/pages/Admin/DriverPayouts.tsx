@@ -45,6 +45,10 @@ export default function DriverPayouts() {
   const [adjustAmount, setAdjustAmount] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
 
+  // Reject Payout Modal
+  const [rejectTarget, setRejectTarget] = useState<PayoutQueueItem | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -87,17 +91,22 @@ export default function DriverPayouts() {
     }
   };
 
-  const rejectPayout = async (id: number) => {
-    const reason = window.prompt('Reason for rejecting this payout request:');
-    if (!reason || reason.trim().length < 3) return;
-    setBusyId(id);
+  const confirmRejectPayout = async () => {
+    if (!rejectTarget) return;
+    if (rejectReason.trim().length < 3) {
+      setError('Enter a rejection reason (at least 3 characters).');
+      return;
+    }
+    setBusyId(rejectTarget.id);
     setError('');
     setMessage('');
     try {
-      const { data } = await apiClient.post<{ message: string }>(`/admin/payout-requests/${id}/reject`, {
-        reason: reason.trim(),
+      const { data } = await apiClient.post<{ message: string }>(`/admin/payout-requests/${rejectTarget.id}/reject`, {
+        reason: rejectReason.trim(),
       });
       setMessage(data.message);
+      setRejectTarget(null);
+      setRejectReason('');
       await loadData();
     } catch (err: unknown) {
       const msg = axios.isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined;
@@ -173,7 +182,7 @@ export default function DriverPayouts() {
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h3 className="text-sm font-bold text-slate-900 mb-3">Payout Requests Queue</h3>
         {payouts.length === 0 ? (
-          <p className="text-xs text-slate-400">No payout requests yet.</p>
+          <p className="text-xs text-slate-500">No payout requests yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -213,7 +222,10 @@ export default function DriverPayouts() {
                           <button
                             type="button"
                             disabled={busyId === p.id}
-                            onClick={() => void rejectPayout(p.id)}
+                            onClick={() => {
+                              setRejectReason('');
+                              setRejectTarget(p);
+                            }}
                             className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100 disabled:opacity-50"
                           >
                             Reject
@@ -233,9 +245,9 @@ export default function DriverPayouts() {
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h3 className="text-sm font-bold text-slate-900 mb-3">Driver Balances</h3>
         {loading ? (
-          <p className="text-xs text-slate-400">Loading...</p>
+          <p className="text-xs text-slate-500">Loading...</p>
         ) : wallets.length === 0 ? (
-          <p className="text-xs text-slate-400">No drivers match this filter.</p>
+          <p className="text-xs text-slate-500">No drivers match this filter.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -288,6 +300,56 @@ export default function DriverPayouts() {
           </div>
         )}
       </section>
+
+      {/* Reject Payout Modal */}
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-[5000] flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reject-payout-title"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-4">
+            <h3 id="reject-payout-title" className="text-base font-bold text-slate-900">
+              Reject Payout #{rejectTarget.id} (₵{Number(rejectTarget.amount).toFixed(2)})
+            </h3>
+            <p className="text-xs text-slate-600">
+              Funds will be reversed immediately back to {rejectTarget.driver?.name || `Driver #${rejectTarget.driver_id}`}&apos;s wallet.
+            </p>
+            <label className="block text-xs font-bold text-slate-700">
+              Rejection Reason (Required)
+              <textarea
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="e.g. Incorrect MoMo number, suspected duplicate request..."
+                className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                autoFocus
+              />
+            </label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => void confirmRejectPayout()}
+                disabled={busyId === rejectTarget.id}
+                className="flex-1 rounded-xl bg-red-700 py-2.5 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50"
+              >
+                {busyId === rejectTarget.id ? 'Rejecting...' : 'Reject & Reverse'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectTarget(null);
+                  setRejectReason('');
+                }}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-700"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Manual Adjustment Modal */}
       {adjustDriver && (

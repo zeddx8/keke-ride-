@@ -191,7 +191,18 @@ export default function DriverWalletPanel() {
   };
 
   if (loading || !wallet) {
-    return <div className="p-4 text-sm text-slate-500">Loading driver ledger...</div>;
+    return (
+      <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Loading driver wallet">
+        <div className="h-36 rounded-2xl bg-slate-200" />
+        <div className="h-28 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+          <div className="h-4 w-28 rounded bg-slate-200" />
+          <div className="h-10 w-full rounded-xl bg-slate-200" />
+          <div className="h-10 w-full rounded-xl bg-slate-200" />
+        </div>
+        <div className="h-20 rounded-2xl border border-slate-200 bg-white" />
+        <div className="h-40 rounded-2xl border border-slate-200 bg-white" />
+      </div>
+    );
   }
 
   const isNegative = wallet.balance < 0;
@@ -389,7 +400,7 @@ export default function DriverWalletPanel() {
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <h4 className="text-sm font-bold text-slate-900 mb-2">Ledger History</h4>
         {transactions.length === 0 ? (
-          <p className="py-4 text-center text-xs text-slate-400">No ledger transactions yet.</p>
+          <p className="py-4 text-center text-xs text-slate-600">No ledger transactions yet.</p>
         ) : (
           <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
             {transactions.map((tx) => {
@@ -399,7 +410,7 @@ export default function DriverWalletPanel() {
                 <div key={tx.id} className="flex items-start justify-between gap-2 py-2.5">
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-slate-900">{tx.description}</p>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-[10px] text-slate-600">
                       {tx.type.replace(/_/g, ' ')} · {new Date(tx.created_at).toLocaleString()}
                     </p>
                   </div>
@@ -407,7 +418,7 @@ export default function DriverWalletPanel() {
                     <p className={`text-xs font-extrabold ${positive ? 'text-emerald-700' : 'text-red-600'}`}>
                       {positive ? '+' : '-'}₵{Math.abs(amt).toFixed(2)}
                     </p>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-[10px] text-slate-600">
                       Bal: ₵{Number(tx.balance_after).toFixed(2)}
                     </p>
                   </div>

@@ -9,6 +9,7 @@ import apiClient from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import AccountAvatar from './AccountAvatar';
 import DriverWalletPanel from './DriverWalletPanel';
+import { getThemePreference, setThemePreference, type ThemePreference } from '../services/theme';
 
 export type { PassengerPanel };
 
@@ -186,6 +187,7 @@ const SettingsMenu = ({
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [deletingHistory, setDeletingHistory] = useState(false);
+  const [themePref, setThemePref] = useState<ThemePreference>(() => getThemePreference());
   const selfieRef = useRef<HTMLInputElement>(null);
   const [riderVehicle, setRiderVehicle] = useState({
     vehicle_make: '',
@@ -1376,14 +1378,14 @@ const SettingsMenu = ({
                       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                         <h3 className="font-bold text-slate-900 text-sm">Recent Transactions</h3>
                         {walletTransactions.length === 0 ? (
-                          <p className="mt-3 text-center py-6 text-xs text-slate-400">No transactions recorded yet.</p>
+                          <p className="mt-3 text-center py-6 text-xs text-slate-500">No transactions recorded yet.</p>
                         ) : (
                           <div className="mt-2 divide-y divide-slate-100">
                             {walletTransactions.map((tx) => (
                               <div key={tx.id} className="flex items-center justify-between py-2.5">
                                 <div>
                                   <p className="text-xs font-bold text-slate-900">{tx.description || 'Wallet Transaction'}</p>
-                                  <p className="text-[11px] text-slate-400">{new Date(tx.created_at).toLocaleDateString()}</p>
+                                  <p className="text-[11px] text-slate-500">{new Date(tx.created_at).toLocaleDateString()}</p>
                                 </div>
                                 <span className={`text-sm font-bold ${tx.type === 'topup' || tx.type === 'refund' ? 'text-emerald-600' : 'text-slate-900'}`}>
                                   {tx.type === 'topup' || tx.type === 'refund' ? '+' : '-'}₵{Number(tx.amount).toFixed(2)}
@@ -1477,11 +1479,11 @@ const SettingsMenu = ({
                         </div>
 
                         {loadingTrips ? (
-                          <div className="py-8 text-center text-xs text-slate-400">Loading trips...</div>
+                          <div className="py-8 text-center text-xs text-slate-500">Loading trips...</div>
                         ) : recentTrips.length === 0 ? (
                           <div className="py-8 text-center">
                             <p className="text-sm font-semibold text-slate-700">No ride records found</p>
-                            <p className="mt-1 text-xs text-slate-400">Completed rides will appear here with fare receipts.</p>
+                            <p className="mt-1 text-xs text-slate-500">Completed rides will appear here with fare receipts.</p>
                           </div>
                         ) : (
                           <div className="mt-3 divide-y divide-slate-100">
@@ -1539,7 +1541,7 @@ const SettingsMenu = ({
                           <div className="my-6 text-center">
                             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-600 text-xl font-bold">★</span>
                             <p className="mt-2 text-sm font-semibold text-slate-700">No saved places yet</p>
-                            <p className="text-xs text-slate-400">Add Home, Work, or frequent locations below.</p>
+                            <p className="text-xs text-slate-500">Add Home, Work, or frequent locations below.</p>
                           </div>
                         ) : (
                           <div className="mt-3 space-y-2">
@@ -1821,6 +1823,32 @@ const SettingsMenu = ({
                             <option value="gau">Ga</option>
                           </select>
                         </label>
+
+                        <div className="border-t border-slate-100 pt-4">
+                          <h4 className="text-xs font-bold text-slate-700">Appearance</h4>
+                          <p className="mt-0.5 text-[11px] text-slate-500">Choose how Keke Ride looks on this device.</p>
+                          <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Appearance">
+                            {(['system', 'light', 'dark'] as ThemePreference[]).map((opt) => (
+                              <button
+                                key={opt}
+                                type="button"
+                                role="radio"
+                                aria-checked={themePref === opt}
+                                onClick={() => {
+                                  setThemePreference(opt);
+                                  setThemePref(opt);
+                                }}
+                                className={`rounded-xl border py-2 text-xs font-bold capitalize transition ${
+                                  themePref === opt
+                                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
                         <div className="border-t border-slate-100 pt-4">
                           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">Privacy & Data</h4>
@@ -2592,6 +2620,32 @@ const SettingsMenu = ({
                               <option value="fat">Fante (Cape Coast)</option>
                             </select>
                           </label>
+                        </div>
+
+                        <div className="pt-3 border-t border-slate-100">
+                          <h4 className="text-xs font-bold text-slate-800">Appearance</h4>
+                          <p className="mt-0.5 text-[11px] text-slate-500">Choose how Keke Ride looks on this device.</p>
+                          <div className="mt-2 grid grid-cols-3 gap-2" role="radiogroup" aria-label="Appearance">
+                            {(['system', 'light', 'dark'] as ThemePreference[]).map((opt) => (
+                              <button
+                                key={opt}
+                                type="button"
+                                role="radio"
+                                aria-checked={themePref === opt}
+                                onClick={() => {
+                                  setThemePreference(opt);
+                                  setThemePref(opt);
+                                }}
+                                className={`rounded-xl border py-2 text-xs font-bold capitalize transition ${
+                                  themePref === opt
+                                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
                         </div>
 
                         <div className="pt-4 border-t border-red-100">

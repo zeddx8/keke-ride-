@@ -1364,7 +1364,7 @@ const PassengerHome = () => {
               <button
                 onClick={handleRequestRide}
                 disabled={isRequesting || isSearching || !!activeTrip || !destination || isEstimating || (!estimate && !currentEstimateError)}
-                className="w-full bg-brand text-slate-950 font-bold py-4 rounded-xl shadow-md shadow-amber-500/20 hover:bg-amber-400 active:scale-[0.99] transition-all disabled:opacity-70 flex justify-center items-center"
+                className="w-full bg-emerald-700 text-white font-bold py-4 rounded-xl shadow-md shadow-emerald-950/15 hover:bg-emerald-800 active:scale-[0.99] transition-all disabled:opacity-70 flex justify-center items-center"
               >
                 {isRequesting ? (
                   <div className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></div>
